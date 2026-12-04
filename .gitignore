@@ -1,0 +1,101 @@
+# ==========================================
+# EVORA Monorepo .gitignore
+# ==========================================
+
+# --- Node.js & Package Managers ---
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnp.*
+
+# --- TypeScript, Build & Generated Outputs ---
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+**/generated/
+*.generated.ts
+.openapi-generator/
+
+# --- Environment & Secrets ---
+# Ignore all .env files by default, but explicitly allow .env.example templates
+.env*
+!.env.example
+!**/.env.example
+
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+*.crt
+*.cer
+*.der
+*.secret
+*service-account*.json
+*serviceAccount*.json
+google-services.json
+GoogleService-Info.plist
+
+# --- Expo & React Native ---
+.expo/
+.expo-shared/
+web-build/
+*.orig.*
+metro-health-check*
+
+# --- Android / Gradle ---
+.gradle/
+**/android/.gradle/
+**/android/app/build/
+**/android/build/
+**/android/local.properties
+**/android/.cxx/
+*.apk
+*.aab
+*.ap_
+
+# --- iOS / Xcode (future cross-platform builds) ---
+**/ios/Pods/
+**/ios/build/
+*.xcuserstate
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+
+# --- Local Databases, Caches & Geospatial Bundles ---
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.mbtiles
+*.pmtiles
+*.osm.pbf
+
+# --- Logs & Temp ---
+logs/
+*.log
+tmp/
+temp/
+
+# --- IDE & Editors ---
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# --- OS Artifacts ---
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
