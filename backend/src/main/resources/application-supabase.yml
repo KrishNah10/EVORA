@@ -1,0 +1,44 @@
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  datasource:
+    url: ${SUPABASE_DATABASE_URL}
+    username: ${SUPABASE_DATABASE_USERNAME}
+    password: ${SUPABASE_DATABASE_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: EvoraSupabaseHikariPool
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 10000
+      validation-timeout: 5000
+      data-source-properties:
+        sslmode: require
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: evora
+  flyway:
+    # Keep cloud migrations disabled by default until explicitly approved and executed.
+    enabled: ${SUPABASE_FLYWAY_ENABLED:false}
+    locations: classpath:db/migration
+    schemas: evora
+    default-schema: evora
+    create-schemas: false
+    baseline-on-migrate: false
+
+evora:
+  supabase:
+    project-url: ${SUPABASE_PROJECT_URL}
+    jwks-url: ${SUPABASE_JWKS_URL}
+
+management:
+  endpoint:
+    health:
+      show-details: never
+  health:
+    db:
+      enabled: true
