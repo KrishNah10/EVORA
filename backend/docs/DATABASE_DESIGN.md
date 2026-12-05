@@ -1,0 +1,647 @@
+# EVORA — Relational Database Architecture & Supabase Alignment
+
+- **Document Status:** Phase 2 — Supabase Architecture Alignment Review (Pre-Implementation)
+- **Cloud Database & Auth:** Supabase PostgreSQL + Supabase Auth (`auth.users`)
+- **Local Development Database:** Docker PostgreSQL 17 (`evora_dev`, schema `evora`)
+- **Migration Tool:** Flyway (`src/main/resources/db/migration`)
+- **Backend Runtime:** Spring Boot 4.2.0 + Spring Security OAuth2 Resource Server + Spring Data JPA (`ddl-auto: validate`)
+- **Future Offline Client Storage:** SQLite (React Native)
+
+---
+
+## 1. Architectural Objectives & Platform Alignment
+
+EVORA is an **Offline-First Agentic EV Journey Planner** designed primarily for electric vehicles in India (2-wheelers, 3-wheelers, 4-wheelers, and commercial EVs). Following the platform architecture decision, this design aligns the 9-entity normalized model with **Supabase Auth**, **Supabase PostgreSQL**, **Spring Boot 4.2.0**, **Flyway**, **local Docker PostgreSQL 17**, and **future mobile SQLite storage**:
+
+1. **Identity Delegation to Supabase Auth (`auth.users`):** EVORA does not store passwords, OTP state, or manage independent email/phone authentication. Supabase Auth is the single source of truth for user identity (`auth.users.id`), while `evora.user_profiles` stores only application-specific profile preferences and sync metadata.
+2. **Private `evora` Schema Behind Spring Boot:** All EVORA domain tables live in the private `evora` schema and are **never exposed** via the Supabase PostgREST Data API (`anon` / `authenticated` roles). React Native clients communicate exclusively with the Spring Boot REST API (and sync against local SQLite when offline).
+3. **End-to-End Ownership & Cross-Tenant Integrity:** Every user-owned table (`user_profiles`, `vehicles`, `journeys`, `charging_sessions`, `battery_consumption_records`) carries the authenticated user UUID (`auth.users.id`) and enforces ownership both in Spring Boot services and at the PostgreSQL constraint layer via composite foreign keys.
+4. **Offline-First Sync Readiness (SQLite <-> PostgreSQL):** All offline-mutable records use client-generatable `UUID` primary keys, UTC `TIMESTAMPTZ` event timestamps, `sync_version`, `client_updated_at`, and `deleted_at` soft-delete tombstones.
+5. **Separation of Static Specs vs. Live Battery State:** Static EV specifications (`vehicle_battery_specs`) are strictly separated from individual vehicles (`vehicles`) and time-ordered battery state/consumption logs (`battery_consumption_records`).
+6. **Provenance & Connectivity Agnosticism:** Every SoC reading, route, station availability state, and charging log records its provenance (`TELEMETRY_OBD`, `TELEMETRY_OEM`, `ESTIMATED`, `MANUAL`, `CPO_RECEIPT`, `OFFLINE_CACHE`), and `vehicles.telemetry_capability` defaults to `NONE`.
+
+---
+
+## 2. Supabase Authentication & Security Architecture
+
+### 2.1 Authentication & Data Access Flow
+
+```mermaid
+flowchart LR
+    Client["React Native App\n(Offline SQLite + Sync Queue)"]
+    SupaAuth["Supabase Auth\n(auth.users)"]
+    SpringSec["Spring Boot 4.2.0\nSpring Security JWT Filter"]
+    SpringApp["EVORA Domain Services\n& JPA Repositories"]
+    RuntimeRole["PostgreSQL Role:\nevora_app_runtime"]
+    MigratorRole["PostgreSQL Role:\nevora_migrator"]
+    EvoraSchema[("Private Schema:\nevora.*")]
+    AuthSchema[("Supabase Internal:\nauth.users")]
+
+    Client -->|"1. Sign in / Refresh Token"| SupaAuth
+    SupaAuth -->|"2. Signed JWT (sub = auth.users.id)"| Client
+    Client -->|"3. HTTPS + Bearer JWT"| SpringSec
+    SpringSec -->|"4. Validate JWKS / iss / aud\nExtract UUID sub"| SpringApp
+    SpringApp -->|"5. Ownership-scoped CRUD\n(HikariCP Pool)"| RuntimeRole
+    RuntimeRole -->|"SELECT/INSERT/UPDATE/DELETE"| EvoraSchema
+    MigratorRole -->|"Flyway V1..V5 DDL only"| EvoraSchema
+    EvoraSchema -.->|"FK: user_profiles.id -> id"| AuthSchema
+```
+
+### 2.2 Security Invariants & Controls
+
+| Security Layer | Responsibility & Design Rule |
+|---|---|
+| **Supabase Auth (`auth.users`)** | Manages sign-up, login, email/phone verification, OAuth, password hashing, MFA, and JWT issuance. Never directly queried by React Native via PostgREST for domain tables. |
+| **React Native Mobile Client** | Holds only the user's Supabase JWT access/refresh tokens and local SQLite cache. **Never** receives PostgreSQL credentials, JDBC URLs, or the Supabase `service_role` key. |
+| **Spring Security (JWT Validation)** | Configured as an OAuth 2.0 Resource Server validating Supabase JWT signatures (JWKS endpoint / asymmetric signing keys), `iss` (Supabase project Auth issuer), `aud` (`authenticated`), and expiration (`exp`). |
+| **User UUID Extraction** | Extracts `UUID.fromString(jwt.getSubject())` (`sub` claim) on every authenticated request. Request payloads and query parameters **must never** be trusted to supply or override `user_id`. |
+| **Backend Ownership Enforcement** | Every repository query and service mutation scopes access by `authenticatedUserId` (e.g., `findByIdAndUserIdAndDeletedAtIsNull(...)`). Cross-entity links (e.g., creating a journey with a `vehicle_id`) verify ownership in the service layer and are backed by composite FKs in PostgreSQL. |
+| **Private `evora` Schema** | `evora` is omitted from Supabase Data API `Exposed schemas`. Execute `REVOKE ALL ON SCHEMA evora FROM PUBLIC, anon, authenticated;` so PostgREST clients have zero direct access. |
+| **Role Separation: Migration vs. Runtime** | **`evora_migrator`** owns `evora` and executes Flyway DDL (`CREATE`/`ALTER`/`DROP`, plus `USAGE` on `auth` and `REFERENCES` on `auth.users`). **`evora_app_runtime`** is used by Spring Boot's HikariCP pool with DML-only grants (`SELECT`, `INSERT`, `UPDATE`, `DELETE` on `evora.*` tables, `USAGE` on `evora`) and **no DDL privileges**. |
+
+### 2.3 JDBC Pooling & Row-Level Security (RLS) Considerations
+
+> [!IMPORTANT]
+> Standard Spring Boot HikariCP JDBC connections authenticate as a single fixed database role (`evora_app_runtime`) and **do not automatically carry the end user's Supabase JWT claims or populate `auth.uid()`**.
+
+- **Why naive Supabase RLS breaks Spring Boot:** If RLS is enabled on `evora.*` using `USING (user_id = auth.uid())`, a pooled Spring Boot connection sees `auth.uid() IS NULL` and returns zero rows or rejects writes—unless the connection role bypasses RLS or explicitly injects user context per transaction.
+- **EVORA Security Model:**
+  1. **Primary Enforcement:** Private `evora` schema (`anon`/`authenticated` revoked) + Spring Security JWT validation + strict `authenticatedUserId` scoping in Spring Data JPA + PostgreSQL composite ownership FKs.
+  2. **Optional Defense-in-Depth RLS (Future Hardening):** If RLS is enabled on `evora.*` tables later, `evora_app_runtime` must **not** hold `BYPASSRLS`; instead, a Spring `@Transactional` / Hibernate aspect must execute `SELECT set_config('app.current_user_id', '<uuid>', true)` (transaction-local) before queries, with RLS policies checking `user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid`. Until that transaction interceptor is implemented, keep RLS disabled on `evora.*` (while keeping `evora` completely inaccessible to `anon` and `authenticated`) rather than relying on an unpopulated `auth.uid()`.
+
+---
+
+## 3. Database Naming & Precision Conventions
+
+| Convention | Standard | Rationale |
+|---|---|---|
+| **Schema** | `evora` | Private namespace created in `V1__create_initial_schema.sql` |
+| **Table & Column Names** | `snake_case`, plural table names | Standard PostgreSQL convention; avoids quoted identifiers |
+| **Primary Keys** | `id UUID` | Enables collision-free offline creation in mobile SQLite; `user_profiles.id` matches `auth.users.id` |
+| **Foreign Keys** | `<singular_entity>_id UUID` | Consistent join naming across tables and JPA mappings |
+| **Constraints & Indexes** | `pk_<table>`, `fk_<table>_<ref>`, `uq_<table>_<col>`, `ck_<table>_<rule>`, `idx_<table>_<cols>` | Predictable Flyway DDL and PostgreSQL diagnostics |
+| **Timestamps** | `TIMESTAMPTZ` (stored in UTC) | Consistent across client offline mutations, backend sync, and IST display conversion |
+| **Status / Type Enums** | `VARCHAR(16..40)` + `CHECK` constraints | Migration-safe alternative to PostgreSQL native `ENUM`; maps cleanly to JPA `@Enumerated(EnumType.STRING)` |
+| **Battery Capacity & Energy** | `NUMERIC(8, 3)` (kWh) | `0.001 kWh` (`1 Wh`) precision up to `99,999.999 kWh` |
+| **State of Charge / Health** | `NUMERIC(5, 2)` (%) | `0.00` to `100.00` percent |
+| **Distance** | `NUMERIC(10, 3)` (km) | Meter-level precision in kilometers |
+| **Efficiency / Consumption** | `NUMERIC(8, 3)` (Wh/km) | Canonical unit supporting 2W (`~30–45 Wh/km`) and 4W (`~120–220 Wh/km`) EVs |
+| **Charging Power** | `NUMERIC(7, 2)` (kW) | Covers `3.30 kW` AC through `350.00+ kW` DC chargers |
+| **Coordinates** | `NUMERIC(9, 6)` (WGS84 lat/lng) | ~11 cm precision without requiring PostGIS in Phase 2 |
+| **Currency** | `NUMERIC(10, 2)` / `NUMERIC(8, 2)` (INR) | Monetary precision for session costs and per-kWh tariffs |
+
+---
+
+## 4. Updated Entity-Relationship Diagram
+
+```mermaid
+erDiagram
+    AUTH_USERS ||--|| USER_PROFILES : identifies
+    USER_PROFILES ||--o{ VEHICLES : owns
+    VEHICLE_BATTERY_SPECS ||--o{ VEHICLES : defines_spec_for
+    USER_PROFILES ||--o{ JOURNEYS : plans
+    VEHICLES ||--o{ JOURNEYS : used_in
+    JOURNEYS ||--o{ JOURNEY_ROUTES : has_routes
+    CHARGING_STATIONS ||--|{ CHARGING_CONNECTORS : provides
+    USER_PROFILES ||--o{ CHARGING_SESSIONS : logs
+    VEHICLES ||--o{ CHARGING_SESSIONS : charges
+    JOURNEYS |o--o{ CHARGING_SESSIONS : includes_stop
+    CHARGING_STATIONS |o--o{ CHARGING_SESSIONS : hosts
+    CHARGING_CONNECTORS |o--o{ CHARGING_SESSIONS : supplies
+    USER_PROFILES ||--o{ BATTERY_CONSUMPTION_RECORDS : owns
+    VEHICLES ||--o{ BATTERY_CONSUMPTION_RECORDS : records
+    JOURNEYS |o--o{ BATTERY_CONSUMPTION_RECORDS : tracks
+    JOURNEY_ROUTES |o--o{ BATTERY_CONSUMPTION_RECORDS : evaluates
+
+    AUTH_USERS {
+        uuid id PK
+    }
+
+    USER_PROFILES {
+        uuid id PK_FK
+        varchar display_name
+        varchar preferred_distance_unit
+        varchar preferred_currency
+        varchar timezone
+        bigint sync_version
+        timestamptz client_updated_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    VEHICLE_BATTERY_SPECS {
+        uuid id PK
+        varchar make
+        varchar model
+        varchar variant
+        smallint model_year
+        varchar vehicle_category
+        decimal nominal_capacity_kwh
+        decimal usable_capacity_kwh
+        decimal rated_range_km
+        decimal baseline_efficiency_wh_per_km
+        decimal max_ac_charge_kw
+        decimal max_dc_charge_kw
+        varchar primary_connector_type
+        varchar secondary_connector_type
+        varchar battery_chemistry
+        decimal nominal_voltage_v
+        boolean is_verified_catalog
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    VEHICLES {
+        uuid id PK
+        uuid user_id FK
+        uuid battery_spec_id FK
+        varchar nickname
+        varchar registration_number
+        varchar vin UK
+        varchar telemetry_capability
+        varchar telemetry_provider
+        decimal min_reserve_soc_pct
+        decimal target_charge_soc_pct
+        boolean is_default
+        varchar vehicle_status
+        bigint sync_version
+        timestamptz client_updated_at
+        timestamptz deleted_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    CHARGING_STATIONS {
+        uuid id PK
+        varchar external_source
+        varchar external_station_id
+        varchar name
+        varchar operator_name
+        decimal latitude
+        decimal longitude
+        varchar address_line
+        varchar city
+        varchar state
+        varchar postal_code
+        varchar country_code
+        varchar access_type
+        varchar operational_status
+        boolean is_24x7
+        varchar availability_source
+        timestamptz last_status_synced_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    CHARGING_CONNECTORS {
+        uuid id PK
+        uuid station_id FK
+        varchar connector_code
+        varchar connector_type
+        varchar power_type
+        decimal max_power_kw
+        decimal max_voltage_v
+        decimal max_amperage_a
+        decimal tariff_per_kwh_inr
+        varchar availability_status
+        varchar status_source
+        timestamptz last_status_synced_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    JOURNEYS {
+        uuid id PK
+        uuid user_id FK
+        uuid vehicle_id FK
+        varchar title
+        varchar origin_name
+        decimal origin_latitude
+        decimal origin_longitude
+        varchar destination_name
+        decimal destination_latitude
+        decimal destination_longitude
+        decimal initial_soc_pct
+        varchar initial_soc_source
+        decimal target_arrival_soc_pct
+        timestamptz planned_departure_at
+        timestamptz actual_started_at
+        timestamptz actual_completed_at
+        varchar journey_status
+        boolean offline_created
+        bigint sync_version
+        timestamptz client_updated_at
+        timestamptz deleted_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    JOURNEY_ROUTES {
+        uuid id PK
+        uuid journey_id FK
+        integer route_version
+        varchar route_source
+        decimal total_distance_km
+        integer estimated_duration_minutes
+        decimal estimated_energy_kwh
+        decimal estimated_arrival_soc_pct
+        integer predicted_charging_stops
+        text encoded_polyline
+        jsonb waypoints_summary_json
+        varchar confidence_level
+        boolean is_selected
+        bigint sync_version
+        timestamptz client_updated_at
+        timestamptz deleted_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    CHARGING_SESSIONS {
+        uuid id PK
+        uuid user_id FK
+        uuid vehicle_id FK
+        uuid journey_id FK
+        uuid station_id FK
+        uuid connector_id FK
+        varchar ad_hoc_location_name
+        varchar session_status
+        varchar data_source
+        timestamptz started_at
+        timestamptz ended_at
+        decimal start_soc_pct
+        decimal end_soc_pct
+        decimal energy_delivered_kwh
+        decimal peak_power_kw
+        decimal total_cost_inr
+        bigint sync_version
+        timestamptz client_updated_at
+        timestamptz deleted_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    BATTERY_CONSUMPTION_RECORDS {
+        uuid id PK
+        uuid user_id FK
+        uuid vehicle_id FK
+        uuid journey_id FK
+        uuid journey_route_id FK
+        timestamptz recorded_at
+        varchar data_source
+        decimal soc_pct
+        decimal soh_pct
+        decimal estimated_remaining_range_km
+        decimal odometer_km
+        decimal distance_delta_km
+        decimal energy_consumed_kwh
+        decimal avg_consumption_wh_per_km
+        decimal battery_temp_celsius
+        decimal ambient_temp_celsius
+        decimal latitude
+        decimal longitude
+        bigint sync_version
+        timestamptz client_updated_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+```
+
+---
+
+## 5. Final Supabase-Aligned Entity Specifications
+
+### 5.1 `evora.user_profiles` (Replaces `evora.users`)
+Stores EVORA-specific driver profile and preference settings keyed by the authenticated Supabase user UUID. Authentication credentials, email/phone verification, and account lockout state remain exclusively in `auth.users`.
+
+| Column | Type | Null | Default | Constraints / Purpose |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | — | `PK` and `FK -> auth.users(id) ON DELETE CASCADE` |
+| `display_name` | `VARCHAR(120)` | NO | — | Driver display name in the EVORA UI |
+| `preferred_distance_unit` | `VARCHAR(10)` | NO | `'KM'` | `CHECK` in (`KM`, `MI`) |
+| `preferred_currency` | `VARCHAR(3)` | NO | `'INR'` | ISO 4217 currency code |
+| `timezone` | `VARCHAR(64)` | NO | `'Asia/Kolkata'` | IANA timezone identifier for local schedule formatting |
+| `sync_version` | `BIGINT` | NO | `1` | Optimistic sync version for offline preference edits |
+| `client_updated_at` | `TIMESTAMPTZ` | YES | `NULL` | Last client-side preference mutation timestamp |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | Creation timestamp (UTC) |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | Last modification timestamp (UTC) |
+
+**Lifecycle & Deletion Behavior:**
+- **Provisioning:** Spring Boot lazily creates/upserts the `evora.user_profiles` row on the user's first authenticated API call (using the validated JWT `sub` UUID), avoiding cross-schema triggers on `auth.users` that behave differently between local Docker PostgreSQL and Supabase Cloud.
+- **Deletion (`ON DELETE CASCADE`):** Deleting a user from `auth.users` cascades to `evora.user_profiles` and down through user-owned EVORA records (`vehicles`, `journeys`, `charging_sessions`, `battery_consumption_records`) so Supabase Auth user deletion never fails on dangling child references.
+
+---
+
+### 5.2 `evora.vehicle_battery_specs` (Vehicle Battery Specifications)
+Normalized static EV battery and charging capability catalog. Shared across vehicles; contains zero user-specific or live battery state.
+
+| Column | Type | Null | Default | Constraints / Purpose |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | — | PK |
+| `make` | `VARCHAR(80)` | NO | — | Manufacturer (e.g., `Tata`, `MG`, `Mahindra`, `Ather`) |
+| `model` | `VARCHAR(100)` | NO | — | Vehicle model (e.g., `Nexon.ev`, `450X`) |
+| `variant` | `VARCHAR(100)` | YES | `NULL` | Trim / battery pack variant (e.g., `LR`, `3.7 kWh`) |
+| `model_year` | `SMALLINT` | YES | `NULL` | `CHECK (model_year BETWEEN 2010 AND 2100)` |
+| `vehicle_category` | `VARCHAR(20)` | NO | — | `CHECK` in (`TWO_WHEELER`, `THREE_WHEELER`, `FOUR_WHEELER`, `COMMERCIAL`) |
+| `nominal_capacity_kwh` | `NUMERIC(8, 3)` | NO | — | Gross battery capacity (`> 0`) |
+| `usable_capacity_kwh` | `NUMERIC(8, 3)` | NO | — | Net usable energy (`> 0` and `<= nominal_capacity_kwh`) |
+| `rated_range_km` | `NUMERIC(10, 3)` | YES | `NULL` | Claimed ARAI/MIDC/WLTP range (`> 0`) |
+| `baseline_efficiency_wh_per_km` | `NUMERIC(8, 3)` | NO | — | Reference consumption baseline (`> 0`) |
+| `max_ac_charge_kw` | `NUMERIC(7, 2)` | YES | `NULL` | Max AC charge power (`>= 0`) |
+| `max_dc_charge_kw` | `NUMERIC(7, 2)` | YES | `NULL` | Max DC fast charge power (`>= 0`) |
+| `primary_connector_type` | `VARCHAR(32)` | NO | — | `CHECK` in (`TYPE_2`, `CCS2`, `CHADEMO`, `GB_T`, `BHARAT_AC_001`, `BHARAT_DC_001`, `IS_17017_2_6`, `PROPRIETARY_2W`) |
+| `secondary_connector_type` | `VARCHAR(32)` | YES | `NULL` | Same connector enum set |
+| `battery_chemistry` | `VARCHAR(32)` | YES | `NULL` | `CHECK` in (`LFP`, `NMC`, `NCA`, `LTO`, `OTHER`) |
+| `nominal_voltage_v` | `NUMERIC(6, 2)` | YES | `NULL` | Nominal pack voltage (`> 0`) |
+| `is_verified_catalog` | `BOOLEAN` | NO | `false` | `true` for curated catalog specs; `false` for custom specs |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | Creation timestamp |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | Last update timestamp |
+
+**Indexes & Unique Constraints:**
+- Partial unique index `uq_vehicle_battery_specs_catalog` on `(LOWER(make), LOWER(model), LOWER(COALESCE(variant, '')), COALESCE(model_year, 0)) WHERE is_verified_catalog = true`.
+- Index `idx_vehicle_battery_specs_category_make` on `(vehicle_category, make, model)`.
+
+---
+
+### 5.3 `evora.vehicles` (Vehicle)
+Represents an individual user-owned EV. Does not store live SoC or duplicate static battery specs.
+
+| Column | Type | Null | Default | Constraints / Purpose |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | — | PK |
+| `user_id` | `UUID` | NO | — | FK -> `user_profiles(id) ON DELETE CASCADE` |
+| `battery_spec_id` | `UUID` | NO | — | FK -> `vehicle_battery_specs(id) ON DELETE RESTRICT` |
+| `nickname` | `VARCHAR(80)` | NO | — | User-assigned label |
+| `registration_number` | `VARCHAR(20)` | YES | `NULL` | Optional Indian license plate |
+| `vin` | `VARCHAR(32)` | YES | `NULL` | Optional Vehicle Identification Number |
+| `telemetry_capability` | `VARCHAR(24)` | NO | `'NONE'` | `CHECK` in (`NONE`, `OBD_BLE`, `OEM_CLOUD_API`, `HYBRID`) |
+| `telemetry_provider` | `VARCHAR(60)` | YES | `NULL` | Adapter/OEM integration identifier; `NULL` when `telemetry_capability = 'NONE'` |
+| `min_reserve_soc_pct` | `NUMERIC(5, 2)` | NO | `15.00` | Safety SoC buffer (`0.00`–`50.00`) |
+| `target_charge_soc_pct` | `NUMERIC(5, 2)` | NO | `80.00` | Default fast-charge stop target (`50.00`–`100.00`) |
+| `is_default` | `BOOLEAN` | NO | `false` | Default vehicle for journey planning |
+| `vehicle_status` | `VARCHAR(20)` | NO | `'ACTIVE'` | `CHECK` in (`ACTIVE`, `ARCHIVED`) |
+| `sync_version` | `BIGINT` | NO | `1` | Optimistic offline sync version |
+| `client_updated_at` | `TIMESTAMPTZ` | YES | `NULL` | Last client-side mutation timestamp |
+| `deleted_at` | `TIMESTAMPTZ` | YES | `NULL` | Soft-delete tombstone |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | Creation timestamp |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | Last update timestamp |
+
+**Indexes & Unique Constraints:**
+- Unique constraint `uq_vehicles_user_id_id` on `(user_id, id)` (enables composite ownership FKs from child tables).
+- Partial unique index `uq_vehicles_vin` on `(vin) WHERE vin IS NOT NULL AND deleted_at IS NULL`.
+- Partial unique index `uq_vehicles_user_default` on `(user_id) WHERE is_default = true AND deleted_at IS NULL`.
+- Index `idx_vehicles_user_status` on `(user_id, vehicle_status) WHERE deleted_at IS NULL`.
+- Index `idx_vehicles_battery_spec` on `(battery_spec_id)`.
+
+---
+
+### 5.4 `evora.charging_stations` (Charging Station)
+Shared reference catalog of EV charging locations cached for offline-first routing and refreshed when connectivity is available.
+
+| Column | Type | Null | Default | Constraints / Purpose |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | — | PK |
+| `external_source` | `VARCHAR(40)` | YES | `NULL` | Upstream source (`OCPI`, `OPEN_CHARGE_MAP`, `CPO_FEED`, `USER_REPORTED`) |
+| `external_station_id` | `VARCHAR(120)` | YES | `NULL` | Upstream identifier for idempotent feed sync |
+| `name` | `VARCHAR(160)` | NO | — | Station display name |
+| `operator_name` | `VARCHAR(120)` | YES | `NULL` | CPO name |
+| `latitude` | `NUMERIC(9, 6)` | NO | — | `CHECK (latitude BETWEEN -90 AND 90)` |
+| `longitude` | `NUMERIC(9, 6)` | NO | — | `CHECK (longitude BETWEEN -180 AND 180)` |
+| `address_line` | `VARCHAR(255)` | YES | `NULL` | Street/highway landmark address |
+| `city` | `VARCHAR(100)` | YES | `NULL` | City or town |
+| `state` | `VARCHAR(100)` | YES | `NULL` | State / Union Territory |
+| `postal_code` | `VARCHAR(20)` | YES | `NULL` | PIN code |
+| `country_code` | `VARCHAR(2)` | NO | `'IN'` | ISO 3166-1 alpha-2 |
+| `access_type` | `VARCHAR(24)` | NO | `'PUBLIC'` | `CHECK` in (`PUBLIC`, `SEMI_PUBLIC`, `PRIVATE`, `RESTRICTED`) |
+| `operational_status` | `VARCHAR(24)` | NO | `'UNKNOWN'` | `CHECK` in (`OPERATIONAL`, `MAINTENANCE`, `OFFLINE`, `PLANNED`, `UNKNOWN`) |
+| `is_24x7` | `BOOLEAN` | YES | `NULL` | 24-hour availability flag |
+| `availability_source` | `VARCHAR(24)` | NO | `'ESTIMATED'` | `CHECK` in (`LIVE_TELEMETRY`, `CACHED_FEED`, `COMMUNITY_REPORTED`, `ESTIMATED`) |
+| `last_status_synced_at` | `TIMESTAMPTZ` | YES | `NULL` | Timestamp of last availability sync |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | Creation timestamp |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | Last update timestamp |
+
+**Indexes & Unique Constraints:**
+- Partial unique index `uq_charging_stations_external` on `(external_source, external_station_id) WHERE external_source IS NOT NULL AND external_station_id IS NOT NULL`.
+- Index `idx_charging_stations_geo` on `(latitude, longitude)`.
+- Index `idx_charging_stations_region_status` on `(state, city, operational_status)`.
+
+---
+
+### 5.5 `evora.charging_connectors` (Charging Connector)
+Normalized EVSE/connector definitions belonging to a `charging_stations` site.
+
+| Column | Type | Null | Default | Constraints / Purpose |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | — | PK |
+| `station_id` | `UUID` | NO | — | FK -> `charging_stations(id) ON DELETE CASCADE` |
+| `connector_code` | `VARCHAR(40)` | NO | — | Local EVSE/gun identifier within station |
+| `connector_type` | `VARCHAR(32)` | NO | — | `CHECK` in (`TYPE_2`, `CCS2`, `CHADEMO`, `GB_T`, `BHARAT_AC_001`, `BHARAT_DC_001`, `IS_17017_2_6`, `PROPRIETARY_2W`) |
+| `power_type` | `VARCHAR(16)` | NO | — | `CHECK` in (`AC_1_PHASE`, `AC_3_PHASE`, `DC`) |
+| `max_power_kw` | `NUMERIC(7, 2)` | NO | — | Rated power output (`> 0`) |
+| `max_voltage_v` | `NUMERIC(6, 2)` | YES | `NULL` | Rated voltage (`> 0`) |
+| `max_amperage_a` | `NUMERIC(6, 2)` | YES | `NULL` | Rated current (`> 0`) |
+| `tariff_per_kwh_inr` | `NUMERIC(8, 2)` | YES | `NULL` | Energy tariff in INR (`>= 0`) |
+| `availability_status` | `VARCHAR(24)` | NO | `'UNKNOWN'` | `CHECK` in (`AVAILABLE`, `OCCUPIED`, `OUT_OF_ORDER`, `RESERVED`, `UNKNOWN`) |
+| `status_source` | `VARCHAR(24)` | NO | `'ESTIMATED'` | `CHECK` in (`LIVE_TELEMETRY`, `CACHED_FEED`, `COMMUNITY_REPORTED`, `ESTIMATED`) |
+| `last_status_synced_at` | `TIMESTAMPTZ` | YES | `NULL` | Last status sync timestamp |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | Creation timestamp |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | Last update timestamp |
+
+**Indexes & Unique Constraints:**
+- Unique constraint `uq_charging_connectors_station_code` on `(station_id, connector_code)`.
+- Unique constraint `uq_charging_connectors_station_id` on `(station_id, id)` (supports composite FK validation from `charging_sessions`).
+- Index `idx_charging_connectors_type_power` on `(connector_type, max_power_kw, availability_status)`.
+
+---
+
+### 5.6 `evora.journeys` (Journey)
+User-planned or offline-initiated EV trip tied to one owned `vehicle`.
+
+| Column | Type | Null | Default | Constraints / Purpose |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | — | PK |
+| `user_id` | `UUID` | NO | — | FK -> `user_profiles(id) ON DELETE CASCADE` |
+| `vehicle_id` | `UUID` | NO | — | FK -> `vehicles(id)` (backed by composite ownership FK `(user_id, vehicle_id) -> vehicles(user_id, id)`) |
+| `title` | `VARCHAR(160)` | YES | `NULL` | Optional trip title |
+| `origin_name` | `VARCHAR(180)` | NO | — | Origin label |
+| `origin_latitude` | `NUMERIC(9, 6)` | NO | — | `CHECK (origin_latitude BETWEEN -90 AND 90)` |
+| `origin_longitude` | `NUMERIC(9, 6)` | NO | — | `CHECK (origin_longitude BETWEEN -180 AND 180)` |
+| `destination_name` | `VARCHAR(180)` | NO | — | Destination label |
+| `destination_latitude` | `NUMERIC(9, 6)` | NO | — | `CHECK (destination_latitude BETWEEN -90 AND 90)` |
+| `destination_longitude` | `NUMERIC(9, 6)` | NO | — | `CHECK (destination_longitude BETWEEN -180 AND 180)` |
+| `initial_soc_pct` | `NUMERIC(5, 2)` | NO | — | Starting SoC (`0.00`–`100.00`) |
+| `initial_soc_source` | `VARCHAR(24)` | NO | — | `CHECK` in (`TELEMETRY_OBD`, `TELEMETRY_OEM`, `ESTIMATED`, `MANUAL`) |
+| `target_arrival_soc_pct` | `NUMERIC(5, 2)` | NO | — | Target arrival SoC (`0.00`–`100.00`) |
+| `planned_departure_at` | `TIMESTAMPTZ` | YES | `NULL` | Scheduled departure time |
+| `actual_started_at` | `TIMESTAMPTZ` | YES | `NULL` | Actual trip start time |
+| `actual_completed_at` | `TIMESTAMPTZ` | YES | `NULL` | Actual trip end time (`>= actual_started_at` when both non-null) |
+| `journey_status` | `VARCHAR(24)` | NO | `'PLANNED'` | `CHECK` in (`PLANNED`, `ACTIVE`, `PAUSED`, `COMPLETED`, `CANCELLED`, `RECOVERED_OFFLINE`) |
+| `offline_created` | `BOOLEAN` | NO | `false` | Flags journeys initiated while offline |
+| `sync_version` | `BIGINT` | NO | `1` | Optimistic offline sync version |
+| `client_updated_at` | `TIMESTAMPTZ` | YES | `NULL` | Last client-side mutation timestamp |
+| `deleted_at` | `TIMESTAMPTZ` | YES | `NULL` | Soft-delete tombstone |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | Creation timestamp |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | Last update timestamp |
+
+**Constraints & Indexes:**
+- Unique constraint `uq_journeys_user_id_id` on `(user_id, id)` (supports composite ownership FKs from `charging_sessions` and `battery_consumption_records`).
+- Composite FK `fk_journeys_user_vehicle`: `(user_id, vehicle_id) REFERENCES evora.vehicles(user_id, id) ON DELETE CASCADE`.
+- Index `idx_journeys_user_status_updated` on `(user_id, journey_status, updated_at DESC) WHERE deleted_at IS NULL`.
+- Index `idx_journeys_vehicle` on `(vehicle_id) WHERE deleted_at IS NULL`.
+
+---
+
+### 5.7 `evora.journey_routes` (Journey Route)
+Candidate, selected, or offline-recalculated route snapshots for a `Journey`.
+
+| Column | Type | Null | Default | Constraints / Purpose |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | — | PK |
+| `journey_id` | `UUID` | NO | — | FK -> `journeys(id) ON DELETE CASCADE` |
+| `route_version` | `INTEGER` | NO | `1` | Monotonic version per journey (`>= 1`) |
+| `route_source` | `VARCHAR(24)` | NO | — | `CHECK` in (`ONLINE_PLANNER`, `OFFLINE_CACHE`, `AGENTIC_REROUTE`, `MANUAL`) |
+| `total_distance_km` | `NUMERIC(10, 3)` | NO | — | Total route distance (`>= 0`) |
+| `estimated_duration_minutes` | `INTEGER` | NO | — | Estimated drive + charge duration (`>= 0`) |
+| `estimated_energy_kwh` | `NUMERIC(8, 3)` | NO | — | Estimated trip energy (`>= 0`) |
+| `estimated_arrival_soc_pct` | `NUMERIC(5, 2)` | NO | — | Estimated arrival SoC (`0.00`–`100.00`) |
+| `predicted_charging_stops` | `INTEGER` | NO | `0` | Predicted stop count (`>= 0`) |
+| `encoded_polyline` | `TEXT` | YES | `NULL` | Compressed route geometry for offline navigation |
+| `waypoints_summary_json` | `JSONB` | YES | `NULL` | Planned waypoint/stop metadata |
+| `confidence_level` | `VARCHAR(16)` | NO | `'MEDIUM'` | `CHECK` in (`HIGH`, `MEDIUM`, `LOW`) |
+| `is_selected` | `BOOLEAN` | NO | `false` | Active route flag (avoids circular FK from `journeys`) |
+| `sync_version` | `BIGINT` | NO | `1` | Optimistic offline sync version |
+| `client_updated_at` | `TIMESTAMPTZ` | YES | `NULL` | Last client-side mutation timestamp |
+| `deleted_at` | `TIMESTAMPTZ` | YES | `NULL` | Soft-delete tombstone |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | Creation timestamp |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | Last update timestamp |
+
+**Indexes & Unique Constraints:**
+- Unique constraint `uq_journey_routes_journey_version` on `(journey_id, route_version)`.
+- Unique constraint `uq_journey_routes_journey_id_id` on `(journey_id, id)` (supports composite FK validation from `battery_consumption_records`).
+- Partial unique index `uq_journey_routes_selected` on `(journey_id) WHERE is_selected = true AND deleted_at IS NULL`.
+
+---
+
+### 5.8 `evora.charging_sessions` (Charging Session)
+Planned, active, or completed charging events linked to the authenticated user and owned vehicle, optionally linked to a journey, station, and connector.
+
+| Column | Type | Null | Default | Constraints / Purpose |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | — | PK |
+| `user_id` | `UUID` | NO | — | FK -> `user_profiles(id) ON DELETE CASCADE` |
+| `vehicle_id` | `UUID` | NO | — | Owned vehicle (`(user_id, vehicle_id) -> vehicles(user_id, id)`) |
+| `journey_id` | `UUID` | YES | `NULL` | Optional owned journey (`(user_id, journey_id) -> journeys(user_id, id)`) |
+| `station_id` | `UUID` | YES | `NULL` | Optional FK -> `charging_stations(id) ON DELETE SET NULL` |
+| `connector_id` | `UUID` | YES | `NULL` | Optional connector (`(station_id, connector_id) -> charging_connectors(station_id, id)`) |
+| `ad_hoc_location_name` | `VARCHAR(160)` | YES | `NULL` | Descriptive label when `station_id IS NULL` (e.g., home AC charger) |
+| `session_status` | `VARCHAR(24)` | NO | `'PLANNED'` | `CHECK` in (`PLANNED`, `IN_PROGRESS`, `COMPLETED`, `ABORTED`, `FAILED`) |
+| `data_source` | `VARCHAR(24)` | NO | — | `CHECK` in (`TELEMETRY`, `CPO_RECEIPT`, `ESTIMATED`, `MANUAL`) |
+| `started_at` | `TIMESTAMPTZ` | YES | `NULL` | Session start time |
+| `ended_at` | `TIMESTAMPTZ` | YES | `NULL` | Session end time (`>= started_at` when both non-null) |
+| `start_soc_pct` | `NUMERIC(5, 2)` | YES | `NULL` | Starting SoC (`0.00`–`100.00`) |
+| `end_soc_pct` | `NUMERIC(5, 2)` | YES | `NULL` | Ending SoC (`0.00`–`100.00`) |
+| `energy_delivered_kwh` | `NUMERIC(8, 3)` | YES | `NULL` | Energy delivered (`>= 0`) |
+| `peak_power_kw` | `NUMERIC(7, 2)` | YES | `NULL` | Peak charging power (`>= 0`) |
+| `total_cost_inr` | `NUMERIC(10, 2)` | YES | `NULL` | Session cost in INR (`>= 0`) |
+| `sync_version` | `BIGINT` | NO | `1` | Optimistic offline sync version |
+| `client_updated_at` | `TIMESTAMPTZ` | YES | `NULL` | Last client-side mutation timestamp |
+| `deleted_at` | `TIMESTAMPTZ` | YES | `NULL` | Soft-delete tombstone |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | Creation timestamp |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | Last update timestamp |
+
+**Constraints & Indexes:**
+- `fk_charging_sessions_user_vehicle`: `(user_id, vehicle_id) REFERENCES evora.vehicles(user_id, id) ON DELETE CASCADE`.
+- `fk_charging_sessions_user_journey`: `(user_id, journey_id) REFERENCES evora.journeys(user_id, id) ON DELETE SET NULL` (`MATCH SIMPLE` allows `journey_id IS NULL` while enforcing same-user ownership when non-null).
+- `ck_charging_sessions_connector_requires_station`: `CHECK (connector_id IS NULL OR station_id IS NOT NULL)` with composite FK `(station_id, connector_id) -> evora.charging_connectors(station_id, id)`.
+- Indexes: `idx_charging_sessions_user_started (user_id, started_at DESC) WHERE deleted_at IS NULL`, `idx_charging_sessions_vehicle_started (vehicle_id, started_at DESC) WHERE deleted_at IS NULL`, `idx_charging_sessions_journey (journey_id) WHERE journey_id IS NOT NULL AND deleted_at IS NULL`, `idx_charging_sessions_station (station_id) WHERE station_id IS NOT NULL`.
+
+---
+
+### 5.9 `evora.battery_consumption_records` (Battery Consumption Records)
+Time-ordered live/historical battery state and segment consumption records. Carries `user_id` directly alongside `vehicle_id` (enforced via composite FK) so ownership checks and time-series queries do not require joining `vehicles`.
+
+| Column | Type | Null | Default | Constraints / Purpose |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | — | PK |
+| `user_id` | `UUID` | NO | — | FK -> `user_profiles(id) ON DELETE CASCADE` (direct owner UUID) |
+| `vehicle_id` | `UUID` | NO | — | Owned vehicle (`(user_id, vehicle_id) -> vehicles(user_id, id)`) |
+| `journey_id` | `UUID` | YES | `NULL` | Optional owned journey (`(user_id, journey_id) -> journeys(user_id, id)`) |
+| `journey_route_id` | `UUID` | YES | `NULL` | Optional route (`(journey_id, journey_route_id) -> journey_routes(journey_id, id)`) |
+| `recorded_at` | `TIMESTAMPTZ` | NO | — | Observation/estimate timestamp on client or vehicle |
+| `data_source` | `VARCHAR(24)` | NO | — | `CHECK` in (`TELEMETRY_OBD`, `TELEMETRY_OEM`, `ESTIMATED`, `MANUAL`) |
+| `soc_pct` | `NUMERIC(5, 2)` | NO | — | Battery SoC at `recorded_at` (`0.00`–`100.00`) |
+| `soh_pct` | `NUMERIC(5, 2)` | YES | `NULL` | Battery State of Health (`0.00`–`100.00`) |
+| `estimated_remaining_range_km` | `NUMERIC(10, 3)` | YES | `NULL` | Remaining range estimate (`>= 0`) |
+| `odometer_km` | `NUMERIC(10, 3)` | YES | `NULL` | Cumulative odometer (`>= 0`) |
+| `distance_delta_km` | `NUMERIC(10, 3)` | YES | `NULL` | Segment distance (`>= 0`) |
+| `energy_consumed_kwh` | `NUMERIC(8, 3)` | YES | `NULL` | Segment energy consumed (`>= 0`) |
+| `avg_consumption_wh_per_km` | `NUMERIC(8, 3)` | YES | `NULL` | Observed/estimated efficiency (`>= 0`) |
+| `battery_temp_celsius` | `NUMERIC(5, 2)` | YES | `NULL` | Pack temperature |
+| `ambient_temp_celsius` | `NUMERIC(5, 2)` | YES | `NULL` | Ambient temperature |
+| `latitude` | `NUMERIC(9, 6)` | YES | `NULL` | Optional snapshot latitude (`-90` to `90`) |
+| `longitude` | `NUMERIC(9, 6)` | YES | `NULL` | Optional snapshot longitude (`-180` to `180`) |
+| `sync_version` | `BIGINT` | NO | `1` | Offline sync version |
+| `client_updated_at` | `TIMESTAMPTZ` | YES | `NULL` | Client-side timestamp |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | Backend ingestion timestamp |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | Last update timestamp |
+
+**Constraints & Indexes:**
+- `fk_battery_consumption_user_vehicle`: `(user_id, vehicle_id) REFERENCES evora.vehicles(user_id, id) ON DELETE CASCADE`.
+- `fk_battery_consumption_user_journey`: `(user_id, journey_id) REFERENCES evora.journeys(user_id, id) ON DELETE SET NULL` (`MATCH SIMPLE`).
+- `ck_battery_consumption_route_requires_journey`: `CHECK (journey_route_id IS NULL OR journey_id IS NOT NULL)` with composite FK `(journey_id, journey_route_id) -> evora.journey_routes(journey_id, id)`.
+- Indexes:
+  - `idx_battery_consumption_vehicle_recorded` on `(vehicle_id, recorded_at DESC)`
+  - `idx_battery_consumption_user_recorded` on `(user_id, recorded_at DESC)`
+  - `idx_battery_consumption_journey_recorded` on `(journey_id, recorded_at ASC) WHERE journey_id IS NOT NULL`
+  - `idx_battery_consumption_vehicle_source` on `(vehicle_id, data_source, recorded_at DESC)`
+
+---
+
+## 6. Database Ownership Model Summary
+
+| Table | Classification | Ownership Key | Deletion Behavior |
+|---|---|---|---|
+| `auth.users` | Supabase Auth (External) | `id` (`auth.users.id`) | Managed by Supabase Auth |
+| `evora.user_profiles` | User-Owned (1:1) | `id` -> `auth.users(id)` | `ON DELETE CASCADE` from `auth.users` |
+| `evora.vehicles` | User-Owned | `user_id` -> `user_profiles(id)` | `ON DELETE CASCADE` from `user_profiles` |
+| `evora.journeys` | User-Owned | `user_id`, `(user_id, vehicle_id)` | `ON DELETE CASCADE` from `vehicles` |
+| `evora.journey_routes` | Journey-Owned | via `journey_id` -> `journeys(id)` | `ON DELETE CASCADE` from `journeys` |
+| `evora.charging_sessions` | User-Owned | `user_id`, `(user_id, vehicle_id)`, optional `(user_id, journey_id)` | `ON DELETE CASCADE` from `vehicles`; `SET NULL` if `journey_id` or `station_id` deleted |
+| `evora.battery_consumption_records` | User-Owned | `user_id`, `(user_id, vehicle_id)`, optional `(user_id, journey_id)` | `ON DELETE CASCADE` from `vehicles`; `SET NULL` if `journey_id` deleted |
+| `evora.vehicle_battery_specs` | Shared Catalog | None (curated/shared) | `ON DELETE RESTRICT` when referenced by `vehicles` |
+| `evora.charging_stations` & `charging_connectors` | Shared Infrastructure Catalog | None (shared) | `ON DELETE CASCADE` from station to connectors; `SET NULL` on historical sessions |
+
+---
+
+## 7. Architectural Review: Risks & Mitigations
+
+1. **Flyway Referencing `auth.users` Across Supabase Cloud vs. Local Docker PostgreSQL:**
+   - **Risk:** In Supabase Cloud, `auth.users` already exists and is owned by Supabase Auth (`supabase_auth_admin`). Flyway must never attempt to create or alter `auth` schema objects. Conversely, a fresh local Docker `postgres:17-alpine` container does not have an `auth` schema unless initialized for local development.
+   - **Mitigation:** Keep Flyway strictly scoped to `spring.flyway.schemas: evora` (`V1__create_initial_schema.sql` and future `V2`–`V5` migrations only touch `evora.*`, referencing `auth.users(id)`). For local Docker PostgreSQL (`compose.yaml`), mount a **local-only** init SQL script outside `db/migration/` (e.g., `docker/postgres/init/01-local-auth-stub.sql` into `/docker-entrypoint-initdb.d/`) that creates a minimal `auth.users(id UUID PRIMARY KEY)` stub only in local dev containers.
+2. **Composite FK Deletion Interactions (`charging_sessions` & `battery_consumption_records`):**
+   - **Risk:** If `ON DELETE SET NULL` is defined on `(user_id, journey_id)` in PostgreSQL, deleting a `journeys` row would attempt to set **both** `user_id` and `journey_id` to `NULL`, failing because `user_id` is `NOT NULL`!
+   - **Mitigation:** In PostgreSQL 15+, use `ON DELETE SET NULL (journey_id)` (column-specific `SET NULL`) for `fk_charging_sessions_user_journey` and `fk_battery_consumption_user_journey`! PostgreSQL 17 natively supports `ON DELETE SET NULL (journey_id)`, nullifying only `journey_id` while preserving `user_id`. (Same applies to `ON DELETE SET NULL (station_id, connector_id)` vs `user_id`.)
+3. **Unpopulated `auth.uid()` Over Spring Boot HikariCP Connections:**
+   - **Risk:** Enabling standard Supabase `auth.uid()` RLS policies breaks pooled Spring Boot JDBC connections.
+   - **Mitigation:** Keep `evora` private from PostgREST, enforce ownership in Spring Security + JPA, and only introduce RLS later if paired with a Spring transaction-local `set_config('app.current_user_id', ...)` interceptor.
+4. **Offline Tombstone Consistency & Soft-Delete Propagation:**
+   - **Risk:** Hard deletes on mobile SQLite or backend would break offline sync reconciliation.
+   - **Mitigation:** `vehicles`, `journeys`, `journey_routes`, and `charging_sessions` use `deleted_at` soft-delete tombstones and `sync_version`. Partial unique indexes (`uq_vehicles_user_default`, `uq_vehicles_vin`, `uq_journey_routes_selected`) include `WHERE deleted_at IS NULL` so archived/deleted items do not block new active defaults.
+5. **`battery_consumption_records` Volume Growth:**
+   - **Risk:** Unbounded 1Hz telemetry inserts degrade query and sync performance.
+   - **Mitigation:** Mobile SQLite downsamples/aggregates telemetry intervals before sync; `recorded_at` enables future monthly range partitioning without schema redesign.
+
+---
+
+## 8. Revised Flyway Migration Plan (Keeping `V1` Unchanged)
+
+`V1__create_initial_schema.sql` remains **unchanged** (`CREATE SCHEMA IF NOT EXISTS evora;`). Flyway remains scoped strictly to `evora` (`spring.flyway.schemas: evora`) and **never manages or modifies `auth.*`**.
+
+| Migration | Target Scope | Supabase & Local Compatibility Notes |
+|---|---|---|
+| `V1__create_initial_schema.sql` *(Existing)* | Creates `evora` schema | Unchanged |
+| `V2__create_user_profile_and_vehicle_tables.sql` | `evora.user_profiles` (`id PK FK -> auth.users(id) ON DELETE CASCADE`), `evora.vehicle_battery_specs`, `evora.vehicles` (`uq_vehicles_user_id_id`), indexes | Requires `USAGE` on `auth` and `REFERENCES` on `auth.users` for `evora_migrator` in Supabase; local Docker uses non-Flyway init stub for `auth.users` |
+| `V3__create_charging_infrastructure_tables.sql` | `evora.charging_stations`, `evora.charging_connectors` (`uq_charging_connectors_station_id`), geo & status indexes | No `auth` dependency; shared catalog |
+| `V4__create_journey_and_session_tables.sql` | `evora.journeys` (`uq_journeys_user_id_id`, composite `user_id, vehicle_id` FK), `evora.journey_routes` (`uq_journey_routes_journey_id_id`, partial unique `is_selected`), `evora.charging_sessions` (composite ownership & station/connector FKs, `ON DELETE SET NULL (journey_id)`) | Uses PostgreSQL 17 column-list `ON DELETE SET NULL (journey_id)` |
+| `V5__create_battery_consumption_table.sql` | `evora.battery_consumption_records` (direct `user_id`, composite `(user_id, vehicle_id)`, `(user_id, journey_id)` with `ON DELETE SET NULL (journey_id)`, `(journey_id, journey_route_id)` FKs, time-series indexes) | Prepared for future `recorded_at` partitioning if needed |
+| `V6+` *(Future Phases)* | Reference Indian EV catalog seed data, sync checkpoint/outbox tables, normalized `journey_route_stops` if needed, PostGIS spatial index, and optional `evora_app_runtime` role/RLS hardening | Incremental forward-only migrations |

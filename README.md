@@ -1,38 +1,51 @@
 # EVORA — Offline-First Agentic EV Journey Planner
 
-EVORA is an offline-first, battery-aware, agentic electric vehicle (EV) journey-planning platform designed for India, starting with a **Kerala, India** pilot focused on **electric four-wheelers (e-4W)**, followed by a subsequent rollout for **electric two-wheelers (e-2W)** and a separate **battery-swapping** domain module.
+EVORA is an offline-first, battery-aware, agentic electric vehicle (EV) journey-planning platform designed primarily for electric vehicles in India, combining a React Native Android mobile client with a Java 25 + Spring Boot 4.2.0 backend, Supabase Auth, Supabase PostgreSQL, Flyway migrations, and local SQLite offline persistence.
 
-> **Project Status:** Phase 0, Step 3 — Architecture Finalization & Git Baseline (`main` branch initialized with finalized documentation and repository configuration; application scaffolding is pending local Windows environment remediation).
+> **Project Status:**
+> - **Frontend (`frontend/`):** React Native + Expo TypeScript baseline with the EVORA Design System, reusable UI components, and `StatusScreen` merged to `main` (PR #1).
+> - **Backend (`backend/`):** Java 25 + Spring Boot 4.2.0 foundation, Docker Compose PostgreSQL 17 local setup, Flyway `V1` (`evora` schema), health endpoints, and Supabase-aligned database design ([backend/docs/DATABASE_DESIGN.md](backend/docs/DATABASE_DESIGN.md)) ready on `feature/backend-foundation`.
 
 ## Approved Architecture & Stack Summary
 
-- **Mobile Client (`frontend/`):** React Native + Expo Development Builds (TypeScript), `expo-sqlite`, MapLibre offline map viewing (licensed tile-download strategy).
-- **Backend Platform (`backend/`):** Node.js (standardized on Node 22 LTS) + TypeScript + Fastify, PostgreSQL + PostGIS, Drizzle ORM + typed PostGIS SQL, Valhalla routing on OpenStreetMap data.
-- **API & Parity Contracts:** Versioned **OpenAPI v1** specs with generated frontend TypeScript types (zero runtime coupling) and shared deterministic JSON test vectors for battery/SoC calculations.
-- **Offline Scope:** MVP provides **cached corridor recovery** (pre-packaged corridor data, backup charging stations, and bounded tile caches with LRU/TTL eviction); full offline road-network rerouting is future research.
-- **AI Layer:** Provider-independent tool-calling architecture handling contextual recommendations—never deterministic battery math.
-- **Auth & Telemetry:** Anonymous local usage initially with optional account-based synchronization; phased vehicle telemetry (manual SoC baseline, compatible e-4W OBD-II/OEM integrations, future e-2W research).
+- **Mobile Client (`frontend/`):** React Native + Expo (TypeScript) targeting Android.
+- **Offline Mobile Storage:** SQLite for offline-first journeys, vehicle profiles, cached charging data, and deferred sync queues.
+- **Backend Platform (`backend/`):** Java 25 + Spring Boot 4.2.0 (Spring Web MVC, Spring Data JPA, Jakarta Bean Validation, Spring Boot Actuator, Maven Wrapper).
+- **Authentication:** Supabase Auth (`auth.users`) with JWT validation in Spring Boot.
+- **Cloud Database:** Supabase PostgreSQL (private `evora` schema accessed through Spring Boot).
+- **Local Development Database:** PostgreSQL 17 via Docker Compose (`backend/compose.yaml`).
+- **Database Migrations:** Flyway (`backend/src/main/resources/db/migration/`).
 
 ## Repository Structure
 
 ```text
 EVORA/
-├── frontend/          # Mobile app workspace (pending minimal scaffolding)
-├── backend/           # API & routing workspace (pending minimal scaffolding)
-├── docs/              # Finalized Phase 0 architecture, stack, roadmap, and standards
+├── frontend/          # React Native Android mobile client (Expo + TypeScript + Design System)
+├── backend/           # Java 25 + Spring Boot 4.2.0 REST API, Flyway migrations, Docker Compose
+│   └── docs/          # Backend database architecture & Supabase alignment (DATABASE_DESIGN.md)
+├── docs/              # Shared project overview, tech stack, roadmap, and workflow documentation
 ├── .gitignore         # Monorepo ignore rules (.env* excluded, .env.example allowed)
 └── README.md          # Project overview and current status
 ```
 
 ## Documentation Index
 
-- [Project Overview](docs/PROJECT_OVERVIEW.md) — Kerala pilot scope, e-4W priority, e-2W & swapping phasing, freshness/confidence requirements.
-- [System Architecture](docs/SYSTEM_ARCHITECTURE.md) — Subsystem architecture, ADR-001 through ADR-005, OpenAPI & test-vector parity, cache eviction, and anonymous usage.
-- [Technology Stack](docs/TECH_STACK.md) — Approved stack, Drizzle + typed PostGIS SQL, Node.js version standardization, and operational trade-offs.
-- [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md) — Phase-gated delivery plan from Phase 0 baseline through field validation.
-- [Team Workflow](docs/TEAM_WORKFLOW.md) — Branching (`main`), Conventional Commits, OpenAPI contract rules, and Windows environment conventions.
+- [Project Overview](docs/PROJECT_OVERVIEW.md) — Product vision, India EV focus, offline-first scope, and freshness/confidence goals.
+- [System Architecture](docs/SYSTEM_ARCHITECTURE.md) — High-level subsystem boundaries and offline-first principles.
+- [Technology Stack](docs/TECH_STACK.md) — Approved frontend, backend, database, auth, and migration technologies.
+- [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md) — Phase-gated delivery plan across frontend, backend, and database.
+- [Team Workflow](docs/TEAM_WORKFLOW.md) — Two-developer Git branching, commit conventions, and verification standards.
+- [Backend Database Design](backend/docs/DATABASE_DESIGN.md) — Normalized 9-entity `evora` schema, Supabase Auth alignment, security, and Flyway plan.
 
-## Current Phase & Next Step
+## Quick Verification
 
-- **Completed:** Phase 0 Steps 1–3 (Environment audit & revalidation, architecture & ADR finalization, documentation baseline, `.gitignore` hardening, and `main` Git baseline).
-- **Next:** Remediate local Windows environment blockers (install JDK 17 LTS, configure `JAVA_HOME`/`ANDROID_HOME`/`adb` in active `PATH`, enable PowerShell `RemoteSigned` for `CurrentUser`), then scaffold minimal `frontend/` and `backend/` baselines.
+- **Backend tests & build** (from `backend/` with `JAVA_HOME` set to JDK 25):
+  ```powershell
+  docker compose up -d --wait
+  .\mvnw.cmd test
+  .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
+  ```
+- **Frontend typecheck** (from `frontend/`):
+  ```powershell
+  npm run typecheck
+  ```
