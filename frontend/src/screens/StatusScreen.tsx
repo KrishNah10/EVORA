@@ -1,89 +1,118 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import {
+  Platform,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { AppBadge, AppButton, AppCard, AppText } from '../components/ui';
+import { colors, layout, spacing } from '../theme';
 
+const ANDROID_TOP_INSET =
+  Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0;
+
+/**
+ * EVORA Phase 1 Step 1 Design System showcase and foundation status screen.
+ */
 export function StatusScreen() {
+  const [acknowledged, setAcknowledged] = useState(false);
+
   return (
-    <View style={styles.container}>
-      <View style={styles.card}>
-        <Text style={styles.badge}>PHASE 0 · STEP 4</Text>
-        <Text style={styles.title}>EVORA</Text>
-        <Text style={styles.subtitle}>
-          Offline-First Agentic EV Journey Planner
-        </Text>
-        <View style={styles.divider} />
-        <View style={styles.statusRow}>
-          <View style={styles.statusDot} />
-          <Text style={styles.statusText}>Foundation Ready</Text>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.scrollContent}
+      contentInsetAdjustmentBehavior="automatic"
+      bounces={false}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.content}>
+        <View style={styles.header}>
+          <AppText variant="caption" color={colors.brand.primary}>
+            EVORA · ELECTRIC MOBILITY
+          </AppText>
+          <AppText variant="display" style={styles.heading}>
+            Welcome to EVORA
+          </AppText>
+          <AppText variant="body" color={colors.text.secondary}>
+            Offline-First Agentic EV Journey Planner
+          </AppText>
         </View>
-        <Text style={styles.caption}>
-          Mobile workspace initialized with Expo + TypeScript. Core routing,
-          maps, and EV services will be integrated in Phase 1+.
-        </Text>
+
+        <AppCard padding="lg" elevated style={styles.card}>
+          <View style={styles.cardHeader}>
+            <AppText variant="h3">System Foundation</AppText>
+            <AppBadge label="Foundation Ready" tone="success" />
+          </View>
+
+          <AppText variant="bodySmall" color={colors.text.secondary}>
+            Design system tokens and core UI primitives are active. Navigation,
+            offline maps, and EV routing modules will be layered in upcoming
+            steps.
+          </AppText>
+
+          <View style={styles.divider} />
+
+          <View style={styles.metaRow}>
+            <AppText variant="caption" color={colors.text.secondary}>
+              ENVIRONMENT
+            </AppText>
+            <AppText variant="bodySmall" color={colors.text.primary}>
+              Expo · TypeScript · Design System v1
+            </AppText>
+          </View>
+        </AppCard>
+
+        <AppButton
+          label={acknowledged ? 'Design System Verified' : 'Continue'}
+          variant="primary"
+          fullWidth
+          onPress={() => setAcknowledged((prev) => !prev)}
+        />
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
-    backgroundColor: '#0F172A',
-    alignItems: 'center',
+    backgroundColor: colors.background.background,
+  },
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
-    padding: 24,
+    paddingHorizontal: layout.screenHorizontalPadding,
+    paddingTop: ANDROID_TOP_INSET + spacing.xxl,
+    paddingBottom: spacing.xxl,
+  },
+  content: {
+    width: '100%',
+    maxWidth: layout.maxContentWidth,
+    alignSelf: 'center',
+    gap: spacing.xl,
+  },
+  header: {
+    gap: spacing.sm,
+  },
+  heading: {
+    marginTop: spacing.xs,
   },
   card: {
-    width: '100%',
-    maxWidth: 400,
-    backgroundColor: '#1E293B',
-    borderRadius: 16,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: '#334155',
+    gap: spacing.md,
   },
-  badge: {
-    color: '#38BDF8',
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    marginBottom: 8,
-  },
-  title: {
-    color: '#F8FAFC',
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: 1,
-  },
-  subtitle: {
-    color: '#94A3B8',
-    fontSize: 15,
-    marginTop: 6,
-    lineHeight: 22,
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    flexWrap: 'wrap',
   },
   divider: {
     height: 1,
-    backgroundColor: '#334155',
-    marginVertical: 20,
+    backgroundColor: colors.background.border,
   },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  statusDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#22C55E',
-    marginRight: 10,
-  },
-  statusText: {
-    color: '#E2E8F0',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  caption: {
-    color: '#94A3B8',
-    fontSize: 13,
-    lineHeight: 20,
+  metaRow: {
+    gap: spacing.xs,
   },
 });
