@@ -4,56 +4,44 @@ This roadmap enforces strict phase gating. Progress is tracked against verified 
 
 ---
 
-## Phase 0: Project Foundation & Environment Readiness
+## Phase 0: Project Foundation & Environment Alignment
 
-- **Step 1 — Foundation Audit & Skeleton (`COMPLETED`):**
-  - Audited initial workspace, relocated repository outside OneDrive to `C:\PROJECTS\EVORA`, initialized `.git`, created `frontend/`, `backend/`, `docs/`, `.gitignore`, and `README.md`.
-- **Step 2 — Environment Revalidation & Architecture Review (`COMPLETED`):**
-  - Verified local tooling (`Node.js v24.18.0`, `Git 2.55.0`, Android SDK + AVDs on disk) and documented critical Windows environment blockers (JDK 27 instead of JDK 17, active shell missing `JAVA_HOME`/`ANDROID_HOME`/`adb`, PowerShell blocking `npm.ps1`, PostgreSQL 17 missing PostGIS, no Docker/WSL).
-  - Identified documentation gaps and architectural decisions requiring sign-off.
-- **Step 3 — Architecture Finalization & Git Baseline (`COMPLETED`):**
-  - Locked approved technology stack, Kerala pilot scope (e-4W first), and **ADR-001 through ADR-005**.
-  - Finalized all five architecture/workflow docs, hardened `.gitignore`, updated `README.md`, switched Git branch to `main`, and created the clean initial baseline commit.
-- **Next Gate — Environment Remediation & Minimal Workspace Scaffolding (`PENDING`):**
-  - Remediate local Windows environment: install **JDK 17 LTS**, point `JAVA_HOME` to JDK 17 ahead of legacy Java 8 stubs, refresh `JAVA_HOME`/`ANDROID_HOME`/`adb` into the active shell/IDE session, and configure PowerShell `CurrentUser RemoteSigned` (plus Node 22 LTS alignment check and PostGIS/Docker provisioning plan).
-  - Create minimal `backend/` (Fastify + TS + OpenAPI health endpoint) and `frontend/` (Expo TS baseline) scaffolds with verification only.
+- **Step 1 — Repository & Documentation Baseline (`COMPLETED`):**
+  - Initialized GitHub repository (`KrishNah10/EVORA`), `main` branch, root `.gitignore`, and foundational architecture documentation.
+- **Step 2 — Frontend Design System Baseline (`COMPLETED` — PR #1):**
+  - Implemented React Native + Expo TypeScript workspace in `frontend/` with design system tokens (`src/theme/*`), reusable UI components (`src/components/ui/*`), and `StatusScreen` merged to `main`.
 
-## Phase 1: Core Domain, OpenAPI Contracts & Geospatial Backend Foundation
+## Phase 1: Spring Boot Backend & Local PostgreSQL Foundation
 
-- Provision **PostgreSQL + PostGIS** (local Docker/PostGIS or approved dev instance) and configure **Drizzle ORM + typed PostGIS SQL**.
-- Stand up **Valhalla** routing instance with Kerala, India OSM extract + elevation data for development validation.
-- Define **OpenAPI v1** contracts and configure **generated frontend TypeScript types**.
-- Model core tables: e-4W vehicle profiles (with vehicle-class extensibility for e-2W), charging stations, connectors, **freshness & availability confidence metadata**, and anonymous/optional-account trip records.
-- Implement deterministic **Energy Consumption & SoC Engine** plus shared **deterministic JSON test vectors**.
-- Implement **Battery-Aware Route & Charging Stop Optimizer** and **Offline Corridor Bundle Packager** endpoints.
+- **Step 1 — Spring Boot 4.2.0 Initialization (`COMPLETED` on `feature/backend-foundation`):**
+  - Initialized `backend/` with Java 25, Spring Boot 4.2.0, Maven Wrapper, `GET /api/v1/health`, Actuator `/actuator/health`, unit/MVC/context tests, and `README.md`.
+- **Step 2 — Docker PostgreSQL 17 + Flyway Integration (`COMPLETED` on `feature/backend-foundation`):**
+  - Configured `backend/compose.yaml` (`postgres:17-alpine`, `evora_dev`), `.env` / `.env.example`, `dev` Spring profile (`ddl-auto: validate`), and `V1__create_initial_schema.sql` creating the `evora` schema.
 
-## Phase 2: Offline-First Mobile Client & Cached Corridor Recovery
+## Phase 2: Database Modeling, Migrations & Core Domain Entities
 
-- Implement clean mobile module boundaries (`domain/`, `data/local/`, `data/remote/`, `presentation/`) consuming OpenAPI-generated TS types.
-- Implement `expo-sqlite` schema, **Offline Corridor Bundle** persistence, and **bounded cache eviction policy** (LRU + TTL with active-trip protection).
-- Integrate **MapLibre** with licensed offline tile-download packs for Kerala pilot corridors.
-- Implement **On-Device Cached Corridor Recovery Engine** verified against the shared deterministic SoC test vectors (switching to cached backup stations offline).
-- Support **anonymous local-first usage** out of the box.
+- **Step 1 — Database Architecture & Supabase Alignment (`COMPLETED` on `feature/backend-foundation`):**
+  - Designed the normalized 9-entity relational model (`user_profiles`, `vehicle_battery_specs`, `vehicles`, `charging_stations`, `charging_connectors`, `journeys`, `journey_routes`, `charging_sessions`, `battery_consumption_records`) aligned with Supabase Auth (`auth.users(id)`), Supabase PostgreSQL, and mobile SQLite offline sync in `backend/docs/DATABASE_DESIGN.md`.
+- **Step 2 — Flyway Migrations (`V2`–`V5`) & JPA Entities (`NEXT`):**
+  - Implement incremental Flyway migrations (`V2`–`V5`), matching JPA `@Entity` classes, Spring Data JPA repositories, and integration validation against PostgreSQL 17.
 
-## Phase 3: Charging Station Intelligence, Confidence & Optional Sync
+## Phase 3: Supabase Auth Integration & Core REST APIs
 
-- Integrate verified public and partner charging station data sources with explicit `last_verified_at` freshness indicators and availability confidence scoring.
-- Implement optional account authentication and background synchronization for vehicles, preferences, and queued offline check-ins/telemetry.
-- Add user personalization (preferred networks, connector filters, minimum arrival SoC buffers).
+- Configure Spring Security JWT validation against **Supabase Auth** and lazy provisioning of `evora.user_profiles`.
+- Implement authenticated, ownership-scoped REST endpoints for vehicles, battery specifications, charging station discovery, journeys, charging sessions, and battery consumption tracking.
+- Connect the backend to **Supabase PostgreSQL** for cloud environments while keeping Docker PostgreSQL 17 for local development.
 
-## Phase 4: Provider-Independent Agentic Co-Pilot
+## Phase 4: Offline-First Mobile Sync & SQLite Integration
 
-- Implement backend **Provider-Independent AI Service Interface** with tool-calling grounded strictly in deterministic EV endpoints (never computing battery math in the LLM).
-- Add conversational trip co-pilot UI for stop trade-off explanations and contingency re-planning, with deterministic offline quick-action fallbacks.
+- Implement **SQLite** local persistence and offline sync queues in the **React Native Android** app (`frontend/`).
+- Connect `frontend/` screens to versioned Spring Boot `/api/v1` endpoints with Supabase Auth session handling and conflict-safe offline journey recovery.
 
-## Phase 5: Phased Vehicle Telemetry, e-2W Rollout & Battery Swapping
+## Phase 5: Battery Intelligence, Telemetry & Agentic Recommendations
 
-- Implement unified `TelemetryProvider` adapter interface: compatible e-4W OBD-II/BLE or OEM integrations (retaining manual SoC fallback).
-- Conduct manufacturer-specific integration research for **electric two-wheelers (e-2W)** and execute e-2W rollout.
-- Implement the isolated **Battery Swapping** domain module (swap compatibility, eligibility, and pack/bay availability model).
+- Implement deterministic battery consumption estimation and next-charging-stop prediction using historical `Wh/km` records.
+- Add vehicle connectivity/telemetry integration where supported (retaining manual SoC fallback for non-connected EVs).
+- Implement agentic journey recommendations grounded in deterministic EV calculations and cached offline fallback rules.
 
-## Phase 6: Field Validation, Research & Production Hardening
+## Phase 6: End-to-End Verification & Production Hardening
 
-- Field-test Kerala pilot corridors across online/offline transitions (coastal, highway, and ghat terrain).
-- Performance, storage quota, and battery profiling on target Android devices.
-- Security audit, API rate limiting, observability, CI/CD automation, and **future research** evaluation of full offline road-network rerouting.
+- Verify online/offline transitions, Flyway migration rollouts, Android end-to-end flows, security/ownership enforcement, and observability before release.
