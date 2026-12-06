@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="t d">
+  <title id="t">EVORA — Offline-First Agentic EV Journey Planner</title>
+  <desc id="d">EVORA wordmark above a highway route with charging stops and a battery gauge.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#080A08"/>
+      <stop offset="1" stop-color="#111411"/>
+    </linearGradient>
+    <linearGradient id="route" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#B7FF00" stop-opacity="0.15"/>
+      <stop offset="0.5" stop-color="#B7FF00"/>
+      <stop offset="1" stop-color="#B7FF00" stop-opacity="0.15"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#B7FF00" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#B7FF00" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#1A1E19" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="360" rx="24" fill="url(#bg)"/>
+  <rect width="1280" height="360" rx="24" fill="url(#grid)" opacity="0.6"/>
+
+  <!-- route with charging stops -->
+  <path d="M60 292 C 240 292, 300 226, 470 238 S 720 300, 880 262 S 1110 196, 1220 214"
+        fill="none" stroke="url(#route)" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 12"/>
+  <g fill="#080A08" stroke="#B7FF00" stroke-width="3">
+    <circle cx="470" cy="238" r="9"/>
+    <circle cx="880" cy="262" r="9"/>
+  </g>
+  <circle cx="470" cy="238" r="34" fill="url(#glow)"/>
+  <circle cx="880" cy="262" r="34" fill="url(#glow)"/>
+  <g fill="#B7FF00">
+    <path d="M471 229 l-6 11 h5 l-2 9 7 -12 h-5 z"/>
+    <path d="M881 253 l-6 11 h5 l-2 9 7 -12 h-5 z"/>
+  </g>
+  <circle cx="1220" cy="214" r="7" fill="#B7FF00"/>
+  <circle cx="60" cy="292" r="7" fill="#F5F7F2"/>
+
+  <!-- wordmark -->
+  <text x="80" y="130" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="96" font-weight="800"
+        letter-spacing="18" fill="#F5F7F2">EVOR<tspan fill="#B7FF00">A</tspan></text>
+  <text x="84" y="178" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="26" font-weight="500"
+        fill="#B5BDB0">Offline-first, battery-aware EV journey planning for India</text>
+
+  <!-- battery gauge -->
+  <g transform="translate(1004 72)">
+    <rect x="0" y="0" width="176" height="72" rx="14" fill="none" stroke="#30372D" stroke-width="4"/>
+    <rect x="180" y="22" width="10" height="28" rx="3" fill="#30372D"/>
+    <rect x="10" y="10" width="34" height="52" rx="6" fill="#B7FF00"/>
+    <rect x="50" y="10" width="34" height="52" rx="6" fill="#B7FF00"/>
+    <rect x="90" y="10" width="34" height="52" rx="6" fill="#B7FF00" opacity="0.55"/>
+    <rect x="130" y="10" width="34" height="52" rx="6" fill="#354A00"/>
+    <text x="88" y="108" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif"
+          font-size="18" font-weight="600" fill="#737B70" letter-spacing="2">STATE OF CHARGE</text>
+  </g>
+</svg>
