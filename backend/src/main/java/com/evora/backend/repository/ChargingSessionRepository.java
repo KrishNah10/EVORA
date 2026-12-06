@@ -1,0 +1,23 @@
+package com.evora.backend.repository;
+
+import com.evora.backend.entity.ChargingSession;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.repository.Repository;
+
+/**
+ * User-owned charging sessions; all reads are owner-scoped and exclude soft-deleted tombstones.
+ */
+public interface ChargingSessionRepository extends Repository<ChargingSession, UUID> {
+
+    Optional<ChargingSession> findByIdAndUserIdAndDeletedAtIsNull(UUID id, UUID userId);
+
+    List<ChargingSession> findAllByUserIdAndDeletedAtIsNullOrderByStartedAtDesc(UUID userId);
+
+    List<ChargingSession> findAllByUserIdAndJourneyIdAndDeletedAtIsNullOrderByStartedAtAsc(UUID userId, UUID journeyId);
+
+    <S extends ChargingSession> S save(S session);
+
+    <S extends ChargingSession> S saveAndFlush(S session);
+}
