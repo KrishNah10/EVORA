@@ -1,0 +1,81 @@
+package com.evora.backend.service;
+
+import com.evora.backend.dto.profile.ProfileResponse;
+import com.evora.backend.dto.profile.UpdateProfileRequest;
+import com.evora.backend.entity.UserProfile;
+import com.evora.backend.exception.InvalidRequestException;
+import com.evora.backend.repository.UserProfileRepository;
+import com.evora.backend.security.AuthenticatedUser;
+import java.time.ZoneId;
+import java.util.Currency;
+import com.evora.backend.config.DatabaseBacked;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The caller's profile, created lazily on the first authenticated request (Supabase Auth owns sign-up).
+ */
+@Service
+@DatabaseBacked
+public class UserProfileService {
+
+    private final UserProfileRepository profiles;
+
+    public UserProfileService(UserProfileRepository profiles) {
+        this.profiles = profiles;
+    }
+
+    @Transactional
+    public ProfileResponse getOrCreate(AuthenticatedUser user) {
+        return ProfileResponse.from(ensureProfile(user));
+    }
+
+    /**
+     * Returns the caller's profile, inserting it first if needed. Call this before loading any other entity
+     * in the same transaction: the insert clears the persistence context.
+     */
+    @Transactional
+    public UserProfile ensureProfile(AuthenticatedUser user) {
+        return profiles.findById(user.id()).orElseGet(() -> {
+            profiles.insertIfAbsent(user.id(), user.displayNameHint());
+            return profiles.findById(user.id()).orElseThrow();
+        });
+    }
+
+    @Transactional
+    public ProfileResponse update(AuthenticatedUser user, UpdateProfileRequest request) {
+        UserProfile profile = ensureProfile(user);
+        if (request.displayName() != null) {
+            profile.setDisplayName(request.displayName().strip());
+        }
+        if (request.preferredDistanceUnit() != null) {
+            profile.setPreferredDistanceUnit(request.preferredDistanceUnit());
+        }
+        if (request.preferredCurrency() != null) {
+            profile.setPreferredCurrency(validCurrency(request.preferredCurrency()));
+        }
+        if (request.timezone() != null) {
+            profile.setTimezone(validTimezone(request.timezone()));
+        }
+        if (request.clientUpdatedAt() != null) {
+            profile.setClientUpdatedAt(request.clientUpdatedAt());
+        }
+        profile.setSyncVersion(profile.getSyncVersion() + 1);
+        return ProfileResponse.from(profiles.saveAndFlush(profile));
+    }
+
+    private static String validCurrency(String code) {
+        try {
+            return Currency.getInstance(code).getCurrencyCode();
+        } catch (IllegalArgumentException e) {
+            throw new InvalidRequestException("preferredCurrency", "must be an ISO 4217 currency code");
+        }
+    }
+
+    private static String validTimezone(String zone) {
+        if (!ZoneId.getAvailableZoneIds().contains(zone)) {
+            throw new InvalidRequestException("timezone", "must be an IANA time zone such as Asia/Kolkata");
+        }
+        return zone;
+    }
+}

@@ -191,6 +191,34 @@ docker exec evora-postgres-dev psql -U evora_app -d evora_dev -c "SELECT install
   }
   ```
 
+## REST API (`/api/v1`)
+
+Every endpoint except the health probes needs a Supabase Auth access token: `Authorization: Bearer <access_token>`.
+The backend validates it against the project JWKS (`SUPABASE_JWKS_URL`; ES256 or RS256 only), and checks
+`iss` (`<SUPABASE_PROJECT_URL>/auth/v1`), `aud = authenticated`, `role = authenticated`, expiry, and a UUID `sub`.
+The user id always comes from `sub`; a `userId` in a request body is ignored. When `SUPABASE_JWKS_URL` is
+blank, every token is rejected (fail closed).
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/me` | Caller's profile; created on the first call (display name from the token) |
+| `PATCH` | `/api/v1/me` | Update display name, distance unit, currency (ISO 4217), timezone (IANA) |
+| `GET` | `/api/v1/vehicles` | Caller's vehicles (soft-deleted ones excluded) |
+| `POST` | `/api/v1/vehicles` | Create a vehicle; optional client-generated `id`; the first vehicle becomes the default |
+| `GET` | `/api/v1/vehicles/{id}` | One vehicle; another user's vehicle is a `404` |
+| `PATCH` | `/api/v1/vehicles/{id}` | Partial update; `""` clears optional text fields; `defaultVehicle: true` moves the default |
+| `DELETE` | `/api/v1/vehicles/{id}` | Soft delete (tombstone kept for offline sync) |
+| `GET` | `/api/v1/battery-specs?category=` | Verified battery-spec catalog (read-only) |
+| `GET` | `/api/v1/battery-specs/{id}` | One specification |
+
+- **Errors** are RFC 9457 problem details (`application/problem+json`). Validation errors add an `errors`
+  array of `{field, message}`. Database constraint failures return a fixed `409` message with no SQL details.
+- **Sync metadata:** every mutation increments `syncVersion`. Clients may send `clientUpdatedAt`.
+- **OpenAPI contract:** `GET /v3/api-docs` (served by the `dev` profile only).
+- **CORS:** off unless `EVORA_CORS_ALLOWED_ORIGINS` lists exact origins. Native mobile apps do not need it.
+- **Battery-spec catalog:** the table has no owner column, so the API cannot create specs. The catalog is
+  seeded by operators, and it is empty until curated data is added in a new migration.
+
 ## Testing Commands
 
 Run compile, all tests, and package build using Maven Wrapper:
@@ -201,12 +229,14 @@ Run compile, all tests, and package build using Maven Wrapper:
 .\mvnw.cmd package
 ```
 
-`.\mvnw.cmd test` runs 43 tests. Besides the unit, MVC and context tests, the integration tests start **disposable** `postgres:17-alpine` containers through Testcontainers, so **Docker Desktop must be running**. Each container is initialised with the repository's `docs/database/security/local/init` scripts. Flyway runs as `evora_migrator`, `p001-local` attaches the auth FK, and the application runs as `evora_app_runtime`. They verify:
+`.\mvnw.cmd test` runs 82 tests. Besides the unit, MVC and context tests, the integration tests start **disposable** `postgres:17-alpine` containers through Testcontainers, so **Docker Desktop must be running**. Each container is initialised with the repository's `docs/database/security/local/init` scripts. Flyway runs as `evora_migrator`, `p001-local` attaches the auth FK, and the application runs as `evora_app_runtime`. They verify:
 
 - `MigrationAndRoleSecurityIntegrationTest`: `V1`–`V5` order and owner, the runtime privilege matrix (DML only, no DDL/TRUNCATE, no `auth`, no Flyway history), role attributes, function `EXECUTE` revocation, and RLS state.
 - `ReferentialIntegrityIntegrationTest`: cross-tenant composite FKs, column-list `SET NULL`, the deferred invariants, `auth.users` cascade, `CHECK` and partial unique constraints.
 - `RepositoryIntegrationTest`: every repository through JPA (after Hibernate `validate`), owner scoping, `jsonb` and enum round trips.
 - `MigrateProfileIntegrationTest`: the `migrate` profile migrates without any application `DataSource` and is repeatable.
+- `ApiSecurityIntegrationTest`, `CorsConfiguredIntegrationTest`: public vs protected endpoints, 11 kinds of rejected token (expired, wrong issuer/audience/role, foreign key, `alg: none`, ...), security headers, no session cookie, CORS, problem-details errors, and the OpenAPI document.
+- `ProfileApiIntegrationTest`, `VehicleApiIntegrationTest`: lazy profile provisioning, cross-user isolation (`404`), owner taken only from the token, default-vehicle switching, validation, `409` conflicts, soft delete, and the read-only spec catalog. Tokens are signed with an in-memory ES256 key and verified by the production decoder.
 
 These tests never touch `evora-postgres-dev` or the `evora_postgres_data` volume.
 

@@ -34,6 +34,11 @@ evora:
   supabase:
     project-url: ${SUPABASE_PROJECT_URL}
     jwks-url: ${SUPABASE_JWKS_URL}
+  security:
+    jwt:
+      # Required here (no defaults): startup fails rather than running with unauthenticated-only behaviour.
+      jwks-uri: ${SUPABASE_JWKS_URL}
+      issuer: ${SUPABASE_PROJECT_URL}/auth/v1
 
 management:
   endpoint:

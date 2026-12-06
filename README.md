@@ -57,10 +57,12 @@ Most navigation apps treat an EV like a petrol car with a smaller tank and assum
 | **0** | Repository, product scope, architecture decisions | ✅ Done |
 | **1** | Spring Boot backend foundation · Docker PostgreSQL 17 · EVORA design system (mobile) | ✅ Done |
 | **2** | 9-table domain schema · Flyway `V1`–`V5` · JPA entities and repositories · least-privilege database security · 43 automated tests | ✅ Done ¹ |
-| **3** | Supabase Auth JWT validation · owner-scoped REST APIs | ⏳ Next |
+| **3** | Supabase Auth JWT validation · owner-scoped REST APIs | 🚧 In progress ² |
 | **4** | Offline SQLite sync · mobile ↔ API integration | ⏳ Planned |
 | **5** | Battery intelligence · telemetry · agentic recommendations | ⏳ Planned |
 | **6** | End-to-end verification and production hardening | ⏳ Planned |
+
+<sub>² Auth, profile, vehicle and battery-spec APIs are built and tested (82 tests); stations, journeys, sessions and consumption APIs are next.</sub>
 
 <sub>¹ Fully verified locally and on Supabase's PostgreSQL 17.12 image. Running the provisioning on the live Supabase project is a separate step that the project owner approves; see the [security runbook](backend/docs/database/security/README.md).</sub>
 
@@ -70,7 +72,8 @@ Most navigation apps treat an EV like a petrol car with a smaller tank and assum
 - ✅ **Database:** 9 tables in a private `evora` schema. Composite foreign keys make cross-user references impossible, and deleting a user cascades from Supabase Auth.
 - ✅ **Security:** separate migration and runtime database roles, a migration-window procedure, rollback scripts, and a read-only audit (27/27 checks pass in rehearsal).
 - ✅ **Mobile:** an Expo + TypeScript app with the EVORA design system (tokens, `AppButton`, `AppCard`, `AppBadge`, `AppText`) and a status screen.
-- ⏳ **Not built yet:** routing, charging-stop optimisation, offline corridors, the AI co-pilot, authentication, and the REST APIs. These are the phases ahead.
+- ✅ **API (Phase 3, step 1):** Supabase JWT validation, `/api/v1/me`, owner-scoped vehicle CRUD, battery-spec catalog, problem-details errors, OpenAPI document.
+- ⏳ **Not built yet:** station/journey/session APIs, routing, charging-stop optimisation, offline corridors, the AI co-pilot, and the mobile ↔ API integration. These are the phases ahead.
 
 ---
 
@@ -240,7 +243,7 @@ cd backend
 .\mvnw.cmd verify
 ```
 
-**43 tests.** The integration tests start throwaway PostgreSQL 17 containers that use the same production role model: Flyway migrates as `evora_migrator`, and the app runs as `evora_app_runtime`. They never touch your local development database.
+**82 tests.** The integration tests start throwaway PostgreSQL 17 containers that use the same production role model: Flyway migrates as `evora_migrator`, and the app runs as `evora_app_runtime`. They never touch your local development database.
 
 | Suite | Proves |
 |---|---|
@@ -248,6 +251,8 @@ cd backend
 | `ReferentialIntegrityIntegrationTest` | Cross-user references are rejected; cascades and history preservation behave correctly |
 | `RepositoryIntegrationTest` | All 9 entities round-trip; every user-owned read is scoped to its owner |
 | `MigrateProfileIntegrationTest` | The migration job runs without opening any application connection |
+| `ApiSecurityIntegrationTest` · `CorsConfiguredIntegrationTest` | Only valid Supabase tokens get in; 11 kinds of bad token are rejected; hardened headers and CORS |
+| `ProfileApiIntegrationTest` · `VehicleApiIntegrationTest` | Users only ever see and change their own data; validation and conflicts return clean errors |
 
 ---
 
