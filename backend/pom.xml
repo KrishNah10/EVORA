@@ -85,6 +85,21 @@
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!--
+			Disposable PostgreSQL 17 containers for integration tests (migrations, role separation,
+			constraints). Test scope only; version managed by the Spring Boot BOM; Apache-2.0 / MIT.
+			Never touches the developer's evora-postgres-dev container or its volume.
+		-->
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-postgresql</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 
 	<build>
