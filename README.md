@@ -4,7 +4,7 @@ EVORA is an offline-first, battery-aware, agentic electric vehicle (EV) journey-
 
 > **Project Status:**
 > - **Frontend (`frontend/`):** React Native + Expo TypeScript baseline with the EVORA Design System, reusable UI components, and `StatusScreen` merged to `main` (PR #1).
-> - **Backend (`backend/`):** Java 25 + Spring Boot 4.2.0 foundation, Docker Compose PostgreSQL 17 local setup, Flyway `V1` (`evora` schema), health endpoints, and Supabase-aligned database design ([backend/docs/DATABASE_DESIGN.md](backend/docs/DATABASE_DESIGN.md)) ready on `feature/backend-foundation`.
+> - **Backend (`backend/`):** Java 25 + Spring Boot 4.2.0 foundation, Docker Compose PostgreSQL 17 local setup, Supabase connectivity (PR #3), and **Phase 2 database layer**: Flyway `V1`–`V5` (9-table `evora` schema), JPA entities, owner-scoped repositories, least-privilege role model and Supabase provisioning runbook ([backend/docs/database/security/](backend/docs/database/security/README.md)), with 43 automated tests. Live Supabase provisioning is pending project-owner approval.
 
 ## Approved Architecture & Stack Summary
 
@@ -36,10 +36,12 @@ EVORA/
 - [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md) — Phase-gated delivery plan across frontend, backend, and database.
 - [Team Workflow](docs/TEAM_WORKFLOW.md) — Two-developer Git branching, commit conventions, and verification standards.
 - [Backend Database Design](backend/docs/DATABASE_DESIGN.md) — Normalized 9-entity `evora` schema, Supabase Auth alignment, security, and Flyway plan.
+- [Database Security Runbook](backend/docs/database/security/README.md) — Role/schema provisioning, migration windows, auth FK step, rollbacks, and read-only audit.
+- [Phase 2 Completion Report](backend/docs/PHASE_2_COMPLETION_REPORT.md) — Scope, verification evidence, and remaining owner actions.
 
 ## Quick Verification
 
-- **Backend tests & build** (from `backend/` with `JAVA_HOME` set to JDK 25):
+- **Backend tests & build** (from `backend/` with `JAVA_HOME` set to JDK 25; Docker Desktop running for the PostgreSQL integration tests):
   ```powershell
   docker compose up -d --wait
   .\mvnw.cmd test

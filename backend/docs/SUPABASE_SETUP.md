@@ -54,7 +54,10 @@ All cloud connection values are supplied exclusively via environment variables o
 | `SUPABASE_DATABASE_PASSWORD` | Database password (never commit, document, or share) | *(stored only in local `.env` or secret manager)* |
 | `SUPABASE_PROJECT_URL` | Supabase API base URL | `https://bpikdjmpzifmdlhqyjai.supabase.co` |
 | `SUPABASE_JWKS_URL` | Public JWKS endpoint for future JWT verification | `https://bpikdjmpzifmdlhqyjai.supabase.co/auth/v1/.well-known/jwks.json` |
-| `SUPABASE_FLYWAY_ENABLED` | Safety guard preventing accidental cloud DDL | `false` (default until migrations are explicitly approved) |
+| `SUPABASE_FLYWAY_ENABLED` | Safety guard preventing accidental cloud DDL. Keep `false`: cloud migrations run through the `migrate` profile, never at runtime startup | `false` |
+| `MIGRATION_DATABASE_URL` | `migrate` profile only: Session Pooler JDBC URL for the one-off Flyway job | `jdbc:postgresql://<session-pooler-host>:5432/postgres?sslmode=require` |
+| `MIGRATION_DATABASE_USERNAME` | `migrate` profile only: migration login, usable only inside an open migration window | `evora_migrator.bpikdjmpzifmdlhqyjai` |
+| `MIGRATION_DATABASE_PASSWORD` | `migrate` profile only: set for the duration of the job, then remove | *(never stored in Git)* |
 
 > **Never** use the Supabase `service_role` API key as a JDBC database password, and **never** expose database passwords or `service_role` keys to the React Native client.
 
@@ -109,6 +112,7 @@ Follow the security architecture defined in [DATABASE_DESIGN.md](./DATABASE_DESI
 
 - **`evora` is a private schema:** Do not add `evora` to Supabase Data API **Exposed schemas**; keep `anon` and `authenticated` roles revoked from `evora`.
 - **`auth.users` ownership:** Supabase Auth owns `auth.users`. Flyway must only manage `evora` (`spring.flyway.schemas: evora`, `create-schemas: false` on cloud until explicitly approved).
+- **Provisioning runbook:** The exact, tested SQL for creating the roles and schema, the migration-window procedure, the auth FK step, rollbacks and the read-only audit is in [database/security/README.md](./database/security/README.md).
 - **Temporary admin vs. least-privilege roles (mandatory before rollout):** `postgres.<project-ref>` (`postgres.bpikdjmpzifmdlhqyjai`) is an administrator-level credential used **only for initial connectivity verification** and must **never** be used as the permanent application runtime credential. Before domain migrations and application rollout, provision:
   - `evora_migrator` for controlled Flyway migrations (`CREATE`/`ALTER`/`DROP` on `evora` only).
   - `evora_app_runtime` for application DML operations only (`SELECT`/`INSERT`/`UPDATE`/`DELETE` on `evora.*`, no DDL privileges), using Session Pooler username `evora_app_runtime.<project-ref>` (`evora_app_runtime.bpikdjmpzifmdlhqyjai`, subject to actual role and pooler configuration).
@@ -118,12 +122,11 @@ Follow the security architecture defined in [DATABASE_DESIGN.md](./DATABASE_DESI
 
 ## 7. Intentionally Deferred Operations
 
-The following operations are **not** executed in Phase 2, Step 2 and require explicit approval in upcoming steps:
+Status at the end of Phase 2 (2026-12-06):
 
-1. Creating the `evora` schema or executing Flyway migrations (`V1`–`V5`) on Supabase Cloud.
-2. Creating `evora_migrator` and `evora_app_runtime` roles or revoking schema grants in Supabase Cloud.
-3. Implementing JPA domain entities (`V2`–`V5`).
-4. Adding Spring Security JWT filters and `evora.user_profiles` auto-provisioning.
+1. **Implemented and tested locally; not executed on Supabase Cloud (owner approval required):** creating `evora_migrator`, `evora_app_runtime` and the `evora` schema (`cloud/step3_provision.sql`), and running Flyway `V1`–`V5` plus the P001 auth FK. A full rehearsal on the Supabase image `supabase/postgres:17.12.0.005` passed (`verify_readonly.sql`: 27 PASS, 0 FAIL).
+2. **Implemented:** JPA domain entities and repositories for all nine tables (`V2`–`V5`).
+3. **Phase 3 (not started):** Spring Security JWT validation and `evora.user_profiles` auto-provisioning.
 
 ---
 
