@@ -1,0 +1,37 @@
+# =============================================================================
+# One-off migration job profile ("migrate").
+#
+# Runs Flyway ONLY, as the migration role, then exits:
+#   - no web server, no JPA, no application (runtime) connection pool is created,
+#     so evora_app_runtime never connects during a migration window (P001 requires this);
+#   - Flyway uses its own connection built from the MIGRATION_* variables below.
+#
+# Usage (from backend/):  .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=migrate"
+#                     or: java -jar target/backend-*.jar --spring.profiles.active=migrate
+# Supabase: only inside an approved migration window, as evora_migrator.<project-ref>.
+# Runbook:  backend/docs/database/security/README.md
+# =============================================================================
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  main:
+    web-application-type: none
+    banner-mode: "off"
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration
+      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+      - org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration
+  flyway:
+    enabled: true
+    url: ${MIGRATION_DATABASE_URL}
+    user: ${MIGRATION_DATABASE_USERNAME}
+    password: ${MIGRATION_DATABASE_PASSWORD}
+    locations: classpath:db/migration
+    schemas: evora
+    default-schema: evora
+    # The evora schema is provisioned out-of-band (cloud: step3_provision.sql, local: 02-local-roles.sql).
+    create-schemas: false
+    baseline-on-migrate: false
+    validate-on-migrate: true
