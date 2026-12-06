@@ -22,8 +22,12 @@ This roadmap enforces strict phase gating. Progress is tracked against verified 
 
 - **Step 1 — Database Architecture & Supabase Alignment (`COMPLETED` on `feature/backend-foundation`):**
   - Designed the normalized 9-entity relational model (`user_profiles`, `vehicle_battery_specs`, `vehicles`, `charging_stations`, `charging_connectors`, `journeys`, `journey_routes`, `charging_sessions`, `battery_consumption_records`) aligned with Supabase Auth (`auth.users(id)`), Supabase PostgreSQL, and mobile SQLite offline sync in `backend/docs/DATABASE_DESIGN.md`.
-- **Step 2 — Flyway Migrations (`V2`–`V5`) & JPA Entities (`NEXT`):**
-  - Implement incremental Flyway migrations (`V2`–`V5`), matching JPA `@Entity` classes, Spring Data JPA repositories, and integration validation against PostgreSQL 17.
+- **Step 2 — Supabase Project Setup (`COMPLETED` — PR #3):**
+  - Configured the `supabase` profile (Session Pooler, SSL `require`, `SUPABASE_FLYWAY_ENABLED=false` guard) and `backend/docs/SUPABASE_SETUP.md`.
+- **Step 3 — Database Security Foundation (`COMPLETED` locally on `feature/database-security-foundation`; cloud execution `PENDING OWNER APPROVAL`):**
+  - Least-privilege roles (`evora_migrator`, `evora_app_runtime`), the private `evora` schema, the migration-window protocol, the P001 `auth.users` FK step, rollbacks, and a read-only audit. All in `backend/docs/database/security/`, rehearsed end to end on `supabase/postgres:17.12.0.005`. Not yet executed on the live project.
+- **Step 4 — Flyway Migrations (`V2`–`V5`) & JPA Entities (`COMPLETED` on `feature/database-security-foundation`):**
+  - `V2`–`V5` plus the `afterMigrate` callback, 9 JPA entities, 9 owner-scoped Spring Data repositories, the `migrate` job profile, and 43 automated tests, including Testcontainers PostgreSQL 17 integration tests of migrations, role privileges, and referential integrity.
 
 ## Phase 3: Supabase Auth Integration & Core REST APIs
 

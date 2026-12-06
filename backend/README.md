@@ -21,38 +21,38 @@ Backend service for **EVORA — Offline-First Agentic EV Journey Planner**, prov
 
 ```text
 backend/
-├── .mvn/wrapper/
-│   └── maven-wrapper.properties
+├── docs/
+│   ├── DATABASE_DESIGN.md            # 9-entity model, constraints, implementation notes
+│   ├── SUPABASE_SETUP.md             # Supabase project, Session Pooler, SSL, env vars
+│   └── database/security/            # Role/schema provisioning runbook + tested SQL (cloud & local)
+│       ├── README.md
+│       ├── cloud/                    # step3_provision, p001 auth FK, rollbacks, verify_readonly
+│       └── local/                    # init/ (mounted by compose.yaml), privileged/ (p001-local)
 ├── src/
 │   ├── main/
 │   │   ├── java/com/evora/backend/
-│   │   │   ├── controller/
-│   │   │   │   └── HealthController.java
-│   │   │   ├── dto/
-│   │   │   │   └── HealthResponse.java
-│   │   │   ├── service/
-│   │   │   │   └── HealthService.java
+│   │   │   ├── controller/           # HealthController
+│   │   │   ├── dto/                  # HealthResponse
+│   │   │   ├── entity/               # 9 JPA entities, BaseEntity, SyncableEntity
+│   │   │   │   └── enums/            # 18 enums persisted as CHECK-constrained VARCHAR
+│   │   │   ├── repository/           # 9 Spring Data repositories (user-owned = owner-scoped only)
+│   │   │   ├── service/              # HealthService
 │   │   │   └── EvoraBackendApplication.java
 │   │   └── resources/
-│   │       ├── db/migration/
-│   │       │   └── V1__create_initial_schema.sql
-│   │       ├── application.properties
-│   │       ├── application.yml
-│   │       └── application-dev.yml
-│   └── test/
-│       └── java/com/evora/backend/
-│           ├── controller/
-│           │   └── HealthControllerTest.java
-│           ├── service/
-│           │   └── HealthServiceTest.java
-│           └── EvoraBackendApplicationTests.java
+│   │       ├── db/migration/         # V1..V5 + afterMigrate.sql callback
+│   │       ├── application.yml       # common + default "local" profile (no database)
+│   │       ├── application-dev.yml   # local Docker PostgreSQL 17
+│   │       ├── application-supabase.yml
+│   │       └── application-migrate.yml  # one-off Flyway job (no runtime pool)
+│   └── test/java/com/evora/backend/
+│       ├── controller/ service/      # unit + MVC tests
+│       ├── database/                 # migration, role-security, integrity, migrate-profile ITs
+│       ├── repository/               # repository ITs (as evora_app_runtime)
+│       └── support/                  # Testcontainers PostgreSQL 17 harness + fixtures
 ├── .env.example
-├── .gitignore
 ├── compose.yaml
-├── mvnw
-├── mvnw.cmd
-├── pom.xml
-└── README.md
+├── mvnw / mvnw.cmd
+└── pom.xml
 ```
 
 ## Prerequisites
@@ -141,7 +141,15 @@ $env:SPRING_PROFILES_ACTIVE = "dev"
 .\mvnw.cmd spring-boot:run
 ```
 
-### 2. Default `local` Profile (No Database)
+### 2. `migrate` Profile (One-Off Flyway Job)
+
+Runs Flyway only, as the login given in `MIGRATION_DATABASE_URL` / `MIGRATION_DATABASE_USERNAME` / `MIGRATION_DATABASE_PASSWORD`, and exits. It starts no web server, no JPA and no application connection pool. This is the supported way to migrate Supabase inside an approved migration window, and to migrate a role-separated local database as `evora_migrator`. Procedure: [docs/database/security/README.md](docs/database/security/README.md).
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=migrate"
+```
+
+### 3. Default `local` Profile (No Database)
 
 When no profile is specified, `spring.profiles.default: local` excludes DataSource, JPA, and Hibernate auto-configuration so health-only tests and smoke checks run without PostgreSQL:
 
@@ -152,7 +160,9 @@ When no profile is specified, `spring.profiles.default: local` excludes DataSour
 ## Flyway Database Migrations
 
 - Migration scripts live in `src/main/resources/db/migration/` using Flyway naming (`V<version>__<description>.sql`).
-- In the `dev` profile, Flyway runs automatically on application startup against schema `evora` and tracks applied versions in `evora.flyway_schema_history`.
+- Current migrations: `V1` (schema `evora`), `V2` (user profiles, battery specs, vehicles), `V3` (charging stations, connectors), `V4` (journeys, routes, charging sessions), `V5` (battery consumption records), plus the `afterMigrate.sql` callback that keeps `evora_app_runtime` away from `flyway_schema_history`.
+- `fk_user_profiles_auth_user` (`user_profiles.id -> auth.users.id`) is **not** a Flyway migration. A privileged step attaches it right after `V2` (see [DATABASE_DESIGN.md §5.1](docs/DATABASE_DESIGN.md)). On a local volume without the `auth` stub, the constraint is simply absent.
+- In the `dev` profile, Flyway runs automatically on application startup against schema `evora` and tracks applied versions in `evora.flyway_schema_history`. By default it uses the datasource login; set `DB_FLYWAY_USERNAME`/`DB_FLYWAY_PASSWORD` for the role-separated setup.
 - Hibernate runs with `ddl-auto: validate`, so schema changes must always be introduced via Flyway migrations.
 
 To inspect applied migrations in PostgreSQL:
@@ -183,7 +193,7 @@ docker exec evora-postgres-dev psql -U evora_app -d evora_dev -c "SELECT install
 
 ## Testing Commands
 
-Run compile, unit/MVC/context tests, and package build using Maven Wrapper:
+Run compile, all tests, and package build using Maven Wrapper:
 
 ```powershell
 .\mvnw.cmd compile
@@ -191,10 +201,21 @@ Run compile, unit/MVC/context tests, and package build using Maven Wrapper:
 .\mvnw.cmd package
 ```
 
+`.\mvnw.cmd test` runs 43 tests. Besides the unit, MVC and context tests, the integration tests start **disposable** `postgres:17-alpine` containers through Testcontainers, so **Docker Desktop must be running**. Each container is initialised with the repository's `docs/database/security/local/init` scripts. Flyway runs as `evora_migrator`, `p001-local` attaches the auth FK, and the application runs as `evora_app_runtime`. They verify:
+
+- `MigrationAndRoleSecurityIntegrationTest`: `V1`–`V5` order and owner, the runtime privilege matrix (DML only, no DDL/TRUNCATE, no `auth`, no Flyway history), role attributes, function `EXECUTE` revocation, and RLS state.
+- `ReferentialIntegrityIntegrationTest`: cross-tenant composite FKs, column-list `SET NULL`, the deferred invariants, `auth.users` cascade, `CHECK` and partial unique constraints.
+- `RepositoryIntegrationTest`: every repository through JPA (after Hibernate `validate`), owner scoping, `jsonb` and enum round trips.
+- `MigrateProfileIntegrationTest`: the `migrate` profile migrates without any application `DataSource` and is repeatable.
+
+These tests never touch `evora-postgres-dev` or the `evora_postgres_data` volume.
+
 ## Troubleshooting
 
 - **`Connection refused` to `localhost:5432`:** Confirm Docker Desktop is running and start PostgreSQL with `docker compose up -d --wait`. Check `docker compose ps` to ensure `evora-postgres-dev` shows `(healthy)`.
 - **Password authentication failed for `evora_app`:** Ensure `POSTGRES_PASSWORD` and `DB_PASSWORD` in `.env` match. Note that PostgreSQL only initializes `POSTGRES_USER` and `POSTGRES_PASSWORD` when the `evora_postgres_data` volume is first created; if you changed `POSTGRES_PASSWORD` afterward, either update the password inside Postgres or recreate the local volume (`docker compose down -v; docker compose up -d --wait`).
 - **`Could not resolve placeholder 'DB_PASSWORD'`:** Ensure `backend/.env` exists (copied from `.env.example`) or export `DB_PASSWORD` in your shell before running with the `dev` profile, and run commands from `EVORA/backend`.
 - **Port `5432` already in use:** Another local PostgreSQL instance is bound to `5432`. Stop the conflicting service or set `POSTGRES_PORT` and `DB_PORT` to a free port in `.env`.
+- **Integration tests fail with `Could not find a valid Docker environment`:** Start Docker Desktop. Testcontainers needs a running Docker engine; the unit tests alone do not.
+- **`permission denied for database ...` while migrating as `evora_migrator`:** `V1` runs `CREATE SCHEMA IF NOT EXISTS`, which checks database `CREATE` even when the schema exists. Locally `02-local-roles.sql` grants it. In Supabase it is granted only for the first migration window (security runbook §3).
 - **Flyway checksum mismatch:** Never edit an already-applied `V*__*.sql` migration file; add a new incremented migration (e.g., `V2__...sql`) instead.

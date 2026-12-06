@@ -1,0 +1,214 @@
+package com.evora.backend.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Table;
+
+import com.evora.backend.entity.enums.BatteryChemistry;
+import com.evora.backend.entity.enums.ConnectorType;
+import com.evora.backend.entity.enums.VehicleCategory;
+
+import java.math.BigDecimal;
+import java.util.UUID;
+
+/**
+ * Shared static EV battery and charging specification (catalog or custom).
+ * <p>Maps {@code evora.vehicle_battery_specs} (Flyway-managed; see {@code db/migration}).
+ */
+@Entity
+@Table(name = "vehicle_battery_specs", schema = "evora")
+public class VehicleBatterySpec extends BaseEntity {
+
+    @Column(name = "make", nullable = false, length = 80)
+    private String make;
+
+    @Column(name = "model", nullable = false, length = 100)
+    private String model;
+
+    @Column(name = "variant", length = 100)
+    private String variant;
+
+    @Column(name = "model_year")
+    private Short modelYear;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "vehicle_category", nullable = false, length = 20)
+    private VehicleCategory vehicleCategory;
+
+    @Column(name = "nominal_capacity_kwh", nullable = false, precision = 8, scale = 3)
+    private BigDecimal nominalCapacityKwh;
+
+    @Column(name = "usable_capacity_kwh", nullable = false, precision = 8, scale = 3)
+    private BigDecimal usableCapacityKwh;
+
+    @Column(name = "rated_range_km", precision = 10, scale = 3)
+    private BigDecimal ratedRangeKm;
+
+    @Column(name = "baseline_efficiency_wh_per_km", nullable = false, precision = 8, scale = 3)
+    private BigDecimal baselineEfficiencyWhPerKm;
+
+    @Column(name = "max_ac_charge_kw", precision = 7, scale = 2)
+    private BigDecimal maxAcChargeKw;
+
+    @Column(name = "max_dc_charge_kw", precision = 7, scale = 2)
+    private BigDecimal maxDcChargeKw;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "primary_connector_type", nullable = false, length = 32)
+    private ConnectorType primaryConnectorType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "secondary_connector_type", length = 32)
+    private ConnectorType secondaryConnectorType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "battery_chemistry", length = 32)
+    private BatteryChemistry batteryChemistry;
+
+    @Column(name = "nominal_voltage_v", precision = 6, scale = 2)
+    private BigDecimal nominalVoltageV;
+
+    @Column(name = "is_verified_catalog", nullable = false)
+    private boolean verifiedCatalog = false;
+
+    protected VehicleBatterySpec() {
+        // for JPA
+    }
+
+    /**
+     * @param id client- or server-generated identifier (offline-sync friendly)
+     */
+    public VehicleBatterySpec(UUID id) {
+        super(id);
+    }
+
+    public String getMake() {
+        return make;
+    }
+
+    public void setMake(String make) {
+        this.make = make;
+    }
+
+    public String getModel() {
+        return model;
+    }
+
+    public void setModel(String model) {
+        this.model = model;
+    }
+
+    public String getVariant() {
+        return variant;
+    }
+
+    public void setVariant(String variant) {
+        this.variant = variant;
+    }
+
+    public Short getModelYear() {
+        return modelYear;
+    }
+
+    public void setModelYear(Short modelYear) {
+        this.modelYear = modelYear;
+    }
+
+    public VehicleCategory getVehicleCategory() {
+        return vehicleCategory;
+    }
+
+    public void setVehicleCategory(VehicleCategory vehicleCategory) {
+        this.vehicleCategory = vehicleCategory;
+    }
+
+    public BigDecimal getNominalCapacityKwh() {
+        return nominalCapacityKwh;
+    }
+
+    public void setNominalCapacityKwh(BigDecimal nominalCapacityKwh) {
+        this.nominalCapacityKwh = nominalCapacityKwh;
+    }
+
+    public BigDecimal getUsableCapacityKwh() {
+        return usableCapacityKwh;
+    }
+
+    public void setUsableCapacityKwh(BigDecimal usableCapacityKwh) {
+        this.usableCapacityKwh = usableCapacityKwh;
+    }
+
+    public BigDecimal getRatedRangeKm() {
+        return ratedRangeKm;
+    }
+
+    public void setRatedRangeKm(BigDecimal ratedRangeKm) {
+        this.ratedRangeKm = ratedRangeKm;
+    }
+
+    public BigDecimal getBaselineEfficiencyWhPerKm() {
+        return baselineEfficiencyWhPerKm;
+    }
+
+    public void setBaselineEfficiencyWhPerKm(BigDecimal baselineEfficiencyWhPerKm) {
+        this.baselineEfficiencyWhPerKm = baselineEfficiencyWhPerKm;
+    }
+
+    public BigDecimal getMaxAcChargeKw() {
+        return maxAcChargeKw;
+    }
+
+    public void setMaxAcChargeKw(BigDecimal maxAcChargeKw) {
+        this.maxAcChargeKw = maxAcChargeKw;
+    }
+
+    public BigDecimal getMaxDcChargeKw() {
+        return maxDcChargeKw;
+    }
+
+    public void setMaxDcChargeKw(BigDecimal maxDcChargeKw) {
+        this.maxDcChargeKw = maxDcChargeKw;
+    }
+
+    public ConnectorType getPrimaryConnectorType() {
+        return primaryConnectorType;
+    }
+
+    public void setPrimaryConnectorType(ConnectorType primaryConnectorType) {
+        this.primaryConnectorType = primaryConnectorType;
+    }
+
+    public ConnectorType getSecondaryConnectorType() {
+        return secondaryConnectorType;
+    }
+
+    public void setSecondaryConnectorType(ConnectorType secondaryConnectorType) {
+        this.secondaryConnectorType = secondaryConnectorType;
+    }
+
+    public BatteryChemistry getBatteryChemistry() {
+        return batteryChemistry;
+    }
+
+    public void setBatteryChemistry(BatteryChemistry batteryChemistry) {
+        this.batteryChemistry = batteryChemistry;
+    }
+
+    public BigDecimal getNominalVoltageV() {
+        return nominalVoltageV;
+    }
+
+    public void setNominalVoltageV(BigDecimal nominalVoltageV) {
+        this.nominalVoltageV = nominalVoltageV;
+    }
+
+    public boolean isVerifiedCatalog() {
+        return verifiedCatalog;
+    }
+
+    public void setVerifiedCatalog(boolean verifiedCatalog) {
+        this.verifiedCatalog = verifiedCatalog;
+    }
+}

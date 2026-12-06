@@ -1,0 +1,21 @@
+package com.evora.backend.repository;
+
+import com.evora.backend.entity.Journey;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.repository.Repository;
+
+/**
+ * User-owned journeys; all reads are owner-scoped and exclude soft-deleted tombstones.
+ */
+public interface JourneyRepository extends Repository<Journey, UUID> {
+
+    Optional<Journey> findByIdAndUserIdAndDeletedAtIsNull(UUID id, UUID userId);
+
+    List<Journey> findAllByUserIdAndDeletedAtIsNullOrderByUpdatedAtDesc(UUID userId);
+
+    <S extends Journey> S save(S journey);
+
+    <S extends Journey> S saveAndFlush(S journey);
+}
