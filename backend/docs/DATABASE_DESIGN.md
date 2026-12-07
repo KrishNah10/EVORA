@@ -1,8 +1,9 @@
-# EVORA — Relational Database Architecture & Supabase Alignment
+# EVORA — Relational Database Architecture
 
-- **Document Status:** Phase 2 — Implemented locally (Flyway `V2`–`V5`, JPA entities and repositories, PostgreSQL 17 integration tests). Live Supabase provisioning and migration are pending project-owner approval. Implementation notes: section 9.
-- **Cloud Database & Auth:** Supabase PostgreSQL + Supabase Auth (`auth.users`)
-- **Local Development Database:** Docker PostgreSQL 17 (`evora_dev`, schema `evora`)
+- **Document Status:** Phase 2 — Implemented (Flyway `V2`–`V5`, JPA entities and repositories, PostgreSQL 17 integration tests). Implementation notes: section 9.
+- **Platform change (Phase 3):** EVORA no longer uses Supabase. Identity moved to a self-hosted Keycloak realm, and the database is plain PostgreSQL 17. The schema is unchanged; only the `auth.users` link and the Supabase role setup were dropped. Production hosting is still to be decided.
+- **Database:** PostgreSQL 17 (local: Docker `evora_dev`, schema `evora`, single login `evora_app`)
+- **Identity:** Keycloak (OpenID Connect), realm `evora`
 - **Migration Tool:** Flyway (`src/main/resources/db/migration`)
 - **Backend Runtime:** Spring Boot 4.2.0 + Spring Security OAuth2 Resource Server + Spring Data JPA (`ddl-auto: validate`)
 - **Future Offline Client Storage:** SQLite (React Native)
@@ -11,63 +12,60 @@
 
 ## 1. Architectural Objectives & Platform Alignment
 
-EVORA is an **Offline-First Agentic EV Journey Planner** designed primarily for electric vehicles in India (2-wheelers, 3-wheelers, 4-wheelers, and commercial EVs). Following the platform architecture decision, this design aligns the 9-entity normalized model with **Supabase Auth**, **Supabase PostgreSQL**, **Spring Boot 4.2.0**, **Flyway**, **local Docker PostgreSQL 17**, and **future mobile SQLite storage**:
+EVORA is an **Offline-First Agentic EV Journey Planner** designed primarily for electric vehicles in India (2-wheelers, 3-wheelers, 4-wheelers, and commercial EVs). This design aligns the 9-entity normalized model with **Keycloak (OpenID Connect)**, **PostgreSQL 17**, **Spring Boot 4.2.0**, **Flyway**, and **future mobile SQLite storage**:
 
-1. **Identity Delegation to Supabase Auth (`auth.users`):** EVORA does not store passwords, OTP state, or manage independent email/phone authentication. Supabase Auth is the single source of truth for user identity (`auth.users.id`), while `evora.user_profiles` stores only application-specific profile preferences and sync metadata.
-2. **Private `evora` Schema Behind Spring Boot:** All EVORA domain tables live in the private `evora` schema and are **never exposed** via the Supabase PostgREST Data API (`anon` / `authenticated` roles). React Native clients communicate exclusively with the Spring Boot REST API (and sync against local SQLite when offline).
-3. **End-to-End Ownership & Cross-Tenant Integrity:** Every user-owned table (`user_profiles`, `vehicles`, `journeys`, `charging_sessions`, `battery_consumption_records`) carries the authenticated user UUID (`auth.users.id`) and enforces ownership both in Spring Boot services and at the PostgreSQL constraint layer via composite foreign keys.
+1. **Identity Delegation to Keycloak:** EVORA's database does not store passwords, OTP state, or manage independent email/phone authentication. Keycloak is the single source of truth for user identity (the token `sub`), while `evora.user_profiles` stores only application-specific profile preferences and sync metadata.
+2. **Private `evora` Schema Behind Spring Boot:** All EVORA domain tables live in the private `evora` schema; `PUBLIC` has no access. React Native clients communicate exclusively with the Spring Boot REST API (and sync against local SQLite when offline) and never hold database credentials.
+3. **End-to-End Ownership & Cross-Tenant Integrity:** Every user-owned table (`user_profiles`, `vehicles`, `journeys`, `charging_sessions`, `battery_consumption_records`) carries the authenticated user UUID (token `sub`) and enforces ownership both in Spring Boot services and at the PostgreSQL constraint layer via composite foreign keys.
 4. **Offline-First Sync Readiness (SQLite <-> PostgreSQL):** All offline-mutable records use client-generatable `UUID` primary keys, UTC `TIMESTAMPTZ` event timestamps, `sync_version`, `client_updated_at`, and `deleted_at` soft-delete tombstones.
 5. **Separation of Static Specs vs. Live Battery State:** Static EV specifications (`vehicle_battery_specs`) are strictly separated from individual vehicles (`vehicles`) and time-ordered battery state/consumption logs (`battery_consumption_records`).
 6. **Provenance & Connectivity Agnosticism:** Every SoC reading, route, station availability state, and charging log records its provenance (`TELEMETRY_OBD`, `TELEMETRY_OEM`, `ESTIMATED`, `MANUAL`, `CPO_RECEIPT`, `OFFLINE_CACHE`), and `vehicles.telemetry_capability` defaults to `NONE`.
 
 ---
 
-## 2. Supabase Authentication & Security Architecture
+## 2. Authentication & Security Architecture
 
 ### 2.1 Authentication & Data Access Flow
 
 ```mermaid
 flowchart LR
     Client["React Native App\n(Offline SQLite + Sync Queue)"]
-    SupaAuth["Supabase Auth\n(auth.users)"]
+    Keycloak["Keycloak\n(realm evora)"]
     SpringSec["Spring Boot 4.2.0\nSpring Security JWT Filter"]
     SpringApp["EVORA Domain Services\n& JPA Repositories"]
-    RuntimeRole["PostgreSQL Role:\nevora_app_runtime"]
-    MigratorRole["PostgreSQL Role:\nevora_migrator"]
+    AppRole["PostgreSQL login:\nevora_app"]
     EvoraSchema[("Private Schema:\nevora.*")]
-    AuthSchema[("Supabase Internal:\nauth.users")]
 
-    Client -->|"1. Sign in / Refresh Token"| SupaAuth
-    SupaAuth -->|"2. Signed JWT (sub = auth.users.id)"| Client
+    Client -->|"1. Sign in (code flow + PKCE)"| Keycloak
+    Keycloak -->|"2. Signed access token (sub = user id)"| Client
     Client -->|"3. HTTPS + Bearer JWT"| SpringSec
-    SpringSec -->|"4. Validate JWKS / iss / aud\nExtract UUID sub"| SpringApp
-    SpringApp -->|"5. Ownership-scoped CRUD\n(HikariCP Pool)"| RuntimeRole
-    RuntimeRole -->|"SELECT/INSERT/UPDATE/DELETE"| EvoraSchema
-    MigratorRole -->|"Flyway V1..V5 DDL only"| EvoraSchema
-    EvoraSchema -.->|"FK: user_profiles.id -> id"| AuthSchema
+    SpringSec -.->|"JWKS (public keys)"| Keycloak
+    SpringSec -->|"4. Validate signature / iss / aud\nExtract UUID sub"| SpringApp
+    SpringApp -->|"5. Ownership-scoped CRUD\n(HikariCP Pool)"| AppRole
+    AppRole -->|"Flyway on startup + DML"| EvoraSchema
 ```
 
 ### 2.2 Security Invariants & Controls
 
 | Security Layer | Responsibility & Design Rule |
 |---|---|
-| **Supabase Auth (`auth.users`)** | Manages sign-up, login, email/phone verification, OAuth, password hashing, MFA, and JWT issuance. Never directly queried by React Native via PostgREST for domain tables. |
-| **React Native Mobile Client** | Holds only the user's Supabase JWT access/refresh tokens and local SQLite cache. **Never** receives PostgreSQL credentials, JDBC URLs, or the Supabase `service_role` key. |
-| **Spring Security (JWT Validation)** | Configured as an OAuth 2.0 Resource Server validating Supabase JWT signatures (JWKS endpoint / asymmetric signing keys), `iss` (Supabase project Auth issuer), `aud` (`authenticated`), and expiration (`exp`). |
+| **Keycloak (realm `evora`)** | Manages sign-up, login, password hashing, brute-force protection and token issuance. Public client `evora-mobile` uses the authorization code flow with PKCE only. |
+| **React Native Mobile Client** | Holds only the user's access/refresh tokens and local SQLite cache. **Never** receives PostgreSQL credentials or JDBC URLs. |
+| **Spring Security (JWT Validation)** | OAuth 2.0 Resource Server validating signatures against the realm JWKS (RS256/ES256 only), `iss` (`<keycloak>/realms/evora`), `aud` containing `evora-api`, and expiration (`exp`). Fails closed when no JWKS URI is configured. |
 | **User UUID Extraction** | Extracts `UUID.fromString(jwt.getSubject())` (`sub` claim) on every authenticated request. Request payloads and query parameters **must never** be trusted to supply or override `user_id`. |
 | **Backend Ownership Enforcement** | Every repository query and service mutation scopes access by `authenticatedUserId` (e.g., `findByIdAndUserIdAndDeletedAtIsNull(...)`). Cross-entity links (e.g., creating a journey with a `vehicle_id`) verify ownership in the service layer and are backed by composite FKs in PostgreSQL. |
-| **Private `evora` Schema** | `evora` is omitted from Supabase Data API `Exposed schemas`. Execute `REVOKE ALL ON SCHEMA evora FROM PUBLIC, anon, authenticated;` so PostgREST clients have zero direct access. |
-| **Role Separation: Migration vs. Runtime** | **`evora_migrator`** owns `evora` and executes Flyway DDL (`CREATE`/`ALTER`/`DROP` inside `evora` only). It has **no** access to `auth`: in Supabase it cannot be granted `REFERENCES` on `auth.users` (see 5.1). **`evora_app_runtime`** is used by Spring Boot's HikariCP pool with DML-only grants (`SELECT`, `INSERT`, `UPDATE`, `DELETE` on `evora.*` application tables, `USAGE` on `evora`), **no DDL privileges** and no access to `flyway_schema_history`. Provisioning, the migration-window procedure and the audit queries: [database/security/README.md](./database/security/README.md). |
+| **Private `evora` Schema** | Created by Flyway `V1`; `PUBLIC` holds no `USAGE` or `CREATE` on it. Only the API's login reaches it. |
+| **Database Logins** | Locally, `evora_app` owns `evora`, runs Flyway on startup and serves the application. Separate migration (DDL) and runtime (DML-only) roles are a production-hardening item, to be designed with the production host. |
 
 ### 2.3 JDBC Pooling & Row-Level Security (RLS) Considerations
 
 > [!IMPORTANT]
-> Standard Spring Boot HikariCP JDBC connections authenticate as a single fixed database role (`evora_app_runtime`) and **do not automatically carry the end user's Supabase JWT claims or populate `auth.uid()`**.
+> Spring Boot HikariCP connections authenticate as one fixed database login and **do not carry the end user's identity**.
 
-- **Why naive Supabase RLS breaks Spring Boot:** If RLS is enabled on `evora.*` using `USING (user_id = auth.uid())`, a pooled Spring Boot connection sees `auth.uid() IS NULL` and returns zero rows or rejects writes—unless the connection role bypasses RLS or explicitly injects user context per transaction.
+- **Why per-user RLS needs extra work:** A policy such as `USING (user_id = <current user>)` needs the user id inside the database session. Pooled connections do not have it unless it is injected per transaction.
 - **EVORA Security Model:**
-  1. **Primary Enforcement:** Private `evora` schema (`anon`/`authenticated` revoked) + Spring Security JWT validation + strict `authenticatedUserId` scoping in Spring Data JPA + PostgreSQL composite ownership FKs.
-  2. **Optional Defense-in-Depth RLS (Future Hardening):** If RLS is enabled on `evora.*` tables later, `evora_app_runtime` must **not** hold `BYPASSRLS`; instead, a Spring `@Transactional` / Hibernate aspect must execute `SELECT set_config('app.current_user_id', '<uuid>', true)` (transaction-local) before queries, with RLS policies checking `user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid`. Until that transaction interceptor is implemented, keep RLS disabled on `evora.*` (while keeping `evora` completely inaccessible to `anon` and `authenticated`) rather than relying on an unpopulated `auth.uid()`.
+  1. **Primary Enforcement:** Private `evora` schema + Spring Security JWT validation + strict `authenticatedUserId` scoping in Spring Data JPA + PostgreSQL composite ownership FKs.
+  2. **Optional Defense-in-Depth RLS (Future Hardening):** If RLS is enabled on `evora.*` tables later, the application login must **not** own the tables or hold `BYPASSRLS` (owners bypass RLS unless `FORCE ROW LEVEL SECURITY` is set); a Spring `@Transactional` / Hibernate aspect must execute `SELECT set_config('app.current_user_id', '<uuid>', true)` (transaction-local) before queries, with RLS policies checking `user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid`. Until then, RLS stays disabled on `evora.*`.
 
 ---
 
@@ -77,7 +75,7 @@ flowchart LR
 |---|---|---|
 | **Schema** | `evora` | Private namespace created in `V1__create_initial_schema.sql` |
 | **Table & Column Names** | `snake_case`, plural table names | Standard PostgreSQL convention; avoids quoted identifiers |
-| **Primary Keys** | `id UUID` | Enables collision-free offline creation in mobile SQLite; `user_profiles.id` matches `auth.users.id` |
+| **Primary Keys** | `id UUID` | Enables collision-free offline creation in mobile SQLite; `user_profiles.id` is the Keycloak user id (token `sub`) |
 | **Foreign Keys** | `<singular_entity>_id UUID` | Consistent join naming across tables and JPA mappings |
 | **Constraints & Indexes** | `pk_<table>`, `fk_<table>_<ref>`, `uq_<table>_<col>`, `ck_<table>_<rule>`, `idx_<table>_<cols>` | Predictable Flyway DDL and PostgreSQL diagnostics |
 | **Timestamps** | `TIMESTAMPTZ` (stored in UTC) | Consistent across client offline mutations, backend sync, and IST display conversion |
@@ -309,14 +307,14 @@ erDiagram
 
 ---
 
-## 5. Final Supabase-Aligned Entity Specifications
+## 5. Entity Specifications
 
 ### 5.1 `evora.user_profiles` (Replaces `evora.users`)
-Stores EVORA-specific driver profile and preference settings keyed by the authenticated Supabase user UUID. Authentication credentials, email/phone verification, and account lockout state remain exclusively in `auth.users`.
+Stores EVORA-specific driver profile and preference settings keyed by the authenticated user UUID (token `sub`). Authentication credentials, email/phone verification, and account lockout state remain exclusively in Keycloak.
 
 | Column | Type | Null | Default | Constraints / Purpose |
 |---|---|---|---|---|
-| `id` | `UUID` | NO | — | `PK` and `FK -> auth.users(id) ON DELETE CASCADE` (`fk_user_profiles_auth_user`, attached by privileged step P001, not by Flyway) |
+| `id` | `UUID` | NO | — | `PK`; equals the Keycloak user id. No foreign key: identities live outside this database |
 | `display_name` | `VARCHAR(120)` | NO | — | Driver display name in the EVORA UI |
 | `preferred_distance_unit` | `VARCHAR(10)` | NO | `'KM'` | `CHECK` in (`KM`, `MI`) |
 | `preferred_currency` | `VARCHAR(3)` | NO | `'INR'` | ISO 4217 currency code |
@@ -326,11 +324,11 @@ Stores EVORA-specific driver profile and preference settings keyed by the authen
 | `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | Creation timestamp (UTC) |
 | `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | Last modification timestamp (UTC) |
 
-**Why the `auth.users` FK is not in Flyway `V2`:** In Supabase, `postgres` holds `REFERENCES` on `auth.users` **without** grant option, and the table owner (`supabase_auth_admin`) is a reserved role. `evora_migrator` therefore can never be granted `REFERENCES`. `V2` creates the table without the FK. Immediately afterwards, [`cloud/p001_user_profiles_auth_fk.sql`](./database/security/cloud/p001_user_profiles_auth_fk.sql) adds it as `postgres`, borrowing table ownership through a transaction-scoped `INHERIT TRUE, SET FALSE` membership. Locally, [`local/privileged/p001-local-user-profiles-auth-fk.sql`](./database/security/local/privileged/p001-local-user-profiles-auth-fk.sql) adds the identical constraint. Every Flyway migration stays byte-identical between local and cloud.
+**Why there is no identity foreign key:** Keycloak keeps its users in its own store, so the database cannot reference them. `user_profiles` is the root of all user-owned data instead. (Under the former Supabase design, a privileged step attached `user_profiles.id -> auth.users(id)` after `V2`; that step no longer exists.)
 
 **Lifecycle & Deletion Behavior:**
-- **Provisioning:** Spring Boot lazily creates/upserts the `evora.user_profiles` row on the user's first authenticated API call (using the validated JWT `sub` UUID), avoiding cross-schema triggers on `auth.users` that behave differently between local Docker PostgreSQL and Supabase Cloud.
-- **Deletion (`ON DELETE CASCADE`):** Deleting a user from `auth.users` cascades to `evora.user_profiles` and down through user-owned EVORA records (`vehicles`, `journeys`, `charging_sessions`, `battery_consumption_records`) so Supabase Auth user deletion never fails on dangling child references.
+- **Provisioning:** Spring Boot lazily creates the `evora.user_profiles` row on the user's first authenticated API call (using the validated JWT `sub` UUID; `INSERT ... ON CONFLICT DO NOTHING`, so concurrent first calls are safe).
+- **Deletion (`ON DELETE CASCADE`):** Deleting a `user_profiles` row cascades through user-owned EVORA records (`vehicles`, `journeys`, `charging_sessions`, `battery_consumption_records`). Removing a user from Keycloak does **not** delete their EVORA data by itself; an account-deletion flow (Keycloak event listener or an API endpoint) is a later roadmap item.
 
 ---
 
@@ -608,8 +606,8 @@ Time-ordered live/historical battery state and segment consumption records. Carr
 
 | Table | Classification | Ownership Key | Deletion Behavior |
 |---|---|---|---|
-| `auth.users` | Supabase Auth (External) | `id` (`auth.users.id`) | Managed by Supabase Auth |
-| `evora.user_profiles` | User-Owned (1:1) | `id` -> `auth.users(id)` | `ON DELETE CASCADE` from `auth.users` |
+| Keycloak user | Identity provider (external) | `sub` | Managed in Keycloak; not linked by a database FK |
+| `evora.user_profiles` | User-Owned (root) | `id` = token `sub` | Root of the cascade; deleted by the account-deletion flow (planned) |
 | `evora.vehicles` | User-Owned | `user_id` -> `user_profiles(id)` | `ON DELETE CASCADE` from `user_profiles` |
 | `evora.journeys` | User-Owned | `user_id`, `(user_id, vehicle_id)` | `ON DELETE CASCADE` from `vehicles` |
 | `evora.journey_routes` | Journey-Owned | via `journey_id` -> `journeys(id)` | `ON DELETE CASCADE` from `journeys` |
@@ -622,15 +620,15 @@ Time-ordered live/historical battery state and segment consumption records. Carr
 
 ## 7. Architectural Review: Risks & Mitigations
 
-1. **Flyway Referencing `auth.users` Across Supabase Cloud vs. Local Docker PostgreSQL:**
-   - **Risk:** In Supabase Cloud, `auth.users` already exists and is owned by Supabase Auth (`supabase_auth_admin`). Flyway must never attempt to create or alter `auth` schema objects. Conversely, a fresh local Docker `postgres:17-alpine` container does not have an `auth` schema unless initialized for local development.
-   - **Mitigation (implemented):** Flyway is scoped to `spring.flyway.schemas: evora`, and `V1`–`V5` touch only `evora.*`; no migration references `auth.*`. The single cross-schema FK is attached by the privileged P001 step (5.1). Locally, `compose.yaml` mounts [`database/security/local/init/`](./database/security/local/init/) into `/docker-entrypoint-initdb.d/`. It creates the minimal `auth.users` stub and the two EVORA roles, on fresh volumes only.
+1. **Identity Outside the Database:**
+   - **Risk:** With identities in Keycloak, nothing in PostgreSQL stops a profile from outliving its Keycloak user, or a token for a brand-new user from creating a profile.
+   - **Mitigation:** Profiles are created only from validated tokens of the configured realm and audience. Deleting a profile cascades through all user data; a Keycloak-driven account-deletion flow is planned.
 2. **Composite FK Deletion Interactions (`charging_sessions` & `battery_consumption_records`):**
    - **Risk:** If `ON DELETE SET NULL` is defined on `(user_id, journey_id)` in PostgreSQL, deleting a `journeys` row would attempt to set **both** `user_id` and `journey_id` to `NULL`, failing because `user_id` is `NOT NULL`!
    - **Mitigation (implemented and tested):** PostgreSQL 15+ column-list `ON DELETE SET NULL (journey_id)` on `fk_charging_sessions_user_journey` and `fk_battery_consumption_user_journey` nulls only `journey_id` and preserves `user_id`. Integration testing found a second-order interaction: deleting a station or journey cascades to its connectors or routes, and the cascaded child action is queued **after** the parent's own `SET NULL`. Two consequences: (a) the "connector requires station" and "route requires journey" rules cannot be immediate `CHECK` constraints, so they are deferred constraint triggers; (b) the composite FK's action no longer matches once the parent column is `NULL`, so the single-column FKs `fk_charging_sessions_connector` and `fk_battery_consumption_route` carry the delete action.
-3. **Unpopulated `auth.uid()` Over Spring Boot HikariCP Connections:**
-   - **Risk:** Enabling standard Supabase `auth.uid()` RLS policies breaks pooled Spring Boot JDBC connections.
-   - **Mitigation:** Keep `evora` private from PostgREST, enforce ownership in Spring Security + JPA, and only introduce RLS later if paired with a Spring transaction-local `set_config('app.current_user_id', ...)` interceptor.
+3. **Per-User RLS Over Pooled Connections:**
+   - **Risk:** Policies that expect a per-user database identity see nothing on pooled Spring Boot connections.
+   - **Mitigation:** Enforce ownership in Spring Security + JPA + composite FKs, and only introduce RLS later if paired with a transaction-local `set_config('app.current_user_id', ...)` interceptor and a non-owner application login.
 4. **Offline Tombstone Consistency & Soft-Delete Propagation:**
    - **Risk:** Hard deletes on mobile SQLite or backend would break offline sync reconciliation.
    - **Mitigation:** `vehicles`, `journeys`, `journey_routes`, and `charging_sessions` use `deleted_at` soft-delete tombstones and `sync_version`. Partial unique indexes (`uq_vehicles_user_default`, `uq_vehicles_vin`, `uq_journey_routes_selected`) include `WHERE deleted_at IS NULL` so archived/deleted items do not block new active defaults.
@@ -642,16 +640,15 @@ Time-ordered live/historical battery state and segment consumption records. Carr
 
 ## 8. Revised Flyway Migration Plan (Keeping `V1` Unchanged)
 
-`V1__create_initial_schema.sql` remains **unchanged** (`CREATE SCHEMA IF NOT EXISTS evora;`). Flyway remains scoped strictly to `evora` (`spring.flyway.schemas: evora`) and **never manages or modifies `auth.*`**.
+`V1__create_initial_schema.sql` remains **unchanged** (`CREATE SCHEMA IF NOT EXISTS evora;`). Flyway remains scoped strictly to `evora` (`spring.flyway.schemas: evora`).
 
-| Migration | Target Scope | Supabase & Local Compatibility Notes |
+| Migration | Target Scope | Notes |
 |---|---|---|
 | `V1__create_initial_schema.sql` *(Existing)* | Creates `evora` schema | Unchanged |
-| `V2__create_user_profile_and_vehicle_tables.sql` | `evora.user_profiles`, `evora.vehicle_battery_specs`, `evora.vehicles` (`uq_vehicles_user_id_id`), indexes | **No `auth` reference.** `fk_user_profiles_auth_user` is attached right after `V2` by P001 (cloud) or `p001-local` (local) |
+| `V2__create_user_profile_and_vehicle_tables.sql` | `evora.user_profiles`, `evora.vehicle_battery_specs`, `evora.vehicles` (`uq_vehicles_user_id_id`), indexes | `user_profiles` is the root table; no identity FK |
 | `V3__create_charging_infrastructure_tables.sql` | `evora.charging_stations`, `evora.charging_connectors` (`uq_charging_connectors_station_id`), geo & status indexes | No `auth` dependency; shared catalog |
 | `V4__create_journey_and_session_tables.sql` | `evora.journeys` (`uq_journeys_user_id_id`, composite `user_id, vehicle_id` FK), `evora.journey_routes` (`uq_journey_routes_journey_id_id`, partial unique `is_selected`), `evora.charging_sessions` (composite ownership and station/connector FKs, `ON DELETE SET NULL (journey_id)`, deferred connector-requires-station trigger) | Uses PostgreSQL 15+ column-list `ON DELETE SET NULL (journey_id)` |
 | `V5__create_battery_consumption_table.sql` | `evora.battery_consumption_records` (direct `user_id`; composite `(user_id, vehicle_id)`, `(user_id, journey_id)` with `ON DELETE SET NULL (journey_id)`, and `(journey_id, journey_route_id)` FKs; deferred route-requires-journey trigger; time-series indexes) | Prepared for future `recorded_at` partitioning if needed |
-| `afterMigrate.sql` *(callback)* | Revokes `evora_app_runtime`/`PUBLIC` privileges on `evora.flyway_schema_history` after every migrate | Idempotent; no-op where the runtime role does not exist |
 | `V6+` *(Future Phases)* | Reference Indian EV catalog seed data, sync checkpoint/outbox tables, normalized `journey_route_stops` if needed, PostGIS spatial index, and optional RLS hardening | Incremental forward-only migrations |
 
 ---
@@ -668,5 +665,4 @@ Time-ordered live/historical battery state and segment consumption records. Carr
 | `sync_version` | Plain column defaulting to `1`, not JPA `@Version` | Conflict semantics belong to the Phase 4 sync protocol |
 | `waypoints_summary_json` | `String` + `@ColumnTransformer(write = "?::jsonb")` | Stores real `jsonb` without adding a JSON mapping dependency |
 | Repository surface | User-owned repositories extend `Repository` (not `JpaRepository`) and expose **only** owner-scoped finders plus `save`/`saveAndFlush`. Route reads join the owning journey | No unscoped `findById`/`findAll` that a Phase 3 service could misuse |
-| Schema validation | Hibernate `ddl-auto: validate` passes for all nine entities against the migrated schema (local and Supabase image) | Mapping drift fails application startup |
-| Migration job | `migrate` Spring profile (Flyway only, no runtime pool, exits) | Lets P001 run before `evora_app_runtime` connects |
+| Schema validation | Hibernate `ddl-auto: validate` passes for all nine entities against the migrated schema | Mapping drift fails application startup |

@@ -20,29 +20,30 @@ This roadmap enforces strict phase gating. Progress is tracked against verified 
 
 ## Phase 2: Database Modeling, Migrations & Core Domain Entities
 
-- **Step 1 — Database Architecture & Supabase Alignment (`COMPLETED` on `feature/backend-foundation`):**
-  - Designed the normalized 9-entity relational model (`user_profiles`, `vehicle_battery_specs`, `vehicles`, `charging_stations`, `charging_connectors`, `journeys`, `journey_routes`, `charging_sessions`, `battery_consumption_records`) aligned with Supabase Auth (`auth.users(id)`), Supabase PostgreSQL, and mobile SQLite offline sync in `backend/docs/DATABASE_DESIGN.md`.
-- **Step 2 — Supabase Project Setup (`COMPLETED` — PR #3):**
-  - Configured the `supabase` profile (Session Pooler, SSL `require`, `SUPABASE_FLYWAY_ENABLED=false` guard) and `backend/docs/SUPABASE_SETUP.md`.
-- **Step 3 — Database Security Foundation (`COMPLETED` locally on `feature/database-security-foundation`; cloud execution `PENDING OWNER APPROVAL`):**
-  - Least-privilege roles (`evora_migrator`, `evora_app_runtime`), the private `evora` schema, the migration-window protocol, the P001 `auth.users` FK step, rollbacks, and a read-only audit. All in `backend/docs/database/security/`, rehearsed end to end on `supabase/postgres:17.12.0.005`. Not yet executed on the live project.
+- **Step 1 — Database Architecture (`COMPLETED` on `feature/backend-foundation`):**
+  - Designed the normalized 9-entity relational model (`user_profiles`, `vehicle_battery_specs`, `vehicles`, `charging_stations`, `charging_connectors`, `journeys`, `journey_routes`, `charging_sessions`, `battery_consumption_records`) for mobile SQLite offline sync in `backend/docs/DATABASE_DESIGN.md`.
+- **Step 2 — Supabase Project Setup (`SUPERSEDED`, PR #3):** the `supabase` profile and setup guide were removed in Phase 3 when EVORA dropped Supabase.
+- **Step 3 — Database Security Foundation (`SUPERSEDED`):** the Supabase role split (`evora_migrator`, `evora_app_runtime`), migration-window protocol and P001 `auth.users` FK step were removed with Supabase. Only the provisioning was ever run on the live project; its cleanup script is kept in `backend/docs/archive/supabase/`. Separate migration and runtime roles return under Phase 6 hardening.
 - **Step 4 — Flyway Migrations (`V2`–`V5`) & JPA Entities (`COMPLETED` on `feature/database-security-foundation`):**
-  - `V2`–`V5` plus the `afterMigrate` callback, 9 JPA entities, 9 owner-scoped Spring Data repositories, the `migrate` job profile, and 43 automated tests, including Testcontainers PostgreSQL 17 integration tests of migrations, role privileges, and referential integrity.
+  - `V2`–`V5`, 9 JPA entities, 9 owner-scoped Spring Data repositories, and Testcontainers PostgreSQL 17 integration tests of migrations and referential integrity.
 
-## Phase 3: Supabase Auth Integration & Core REST APIs (`IN PROGRESS`)
+## Phase 3: Authentication & Core REST APIs (`IN PROGRESS`)
 
-- **Step 1 — Auth, profiles, vehicles, spec catalog (`COMPLETED` locally on `feature/phase3-auth-core-api`; not deployed):**
-  - Spring Security resource server validating Supabase access tokens via JWKS (ES256/RS256; `iss`, `aud`, `role`, UUID `sub`), fail-closed when unconfigured, stateless, default security headers, opt-in CORS.
+- **Step 1 — Auth, profiles, vehicles, spec catalog (`COMPLETED`, PR #6; not deployed):**
   - Lazy, race-safe provisioning of `evora.user_profiles`; `GET/PATCH /api/v1/me`; owner-scoped vehicle CRUD with soft delete and default-vehicle handling; read-only battery-spec catalog.
-  - RFC 9457 problem-details errors; OpenAPI v1 document (`dev` profile). 82 automated tests.
+  - RFC 9457 problem-details errors; OpenAPI v1 document (`dev` profile).
+- **Step 1b — Drop Supabase; local PostgreSQL + Keycloak (`COMPLETED` locally on `refactor/remove-supabase-local-postgres`):**
+  - Single local login `evora_app` (Flyway + application); Supabase profiles, role scripts and the `auth.users` FK removed.
+  - Keycloak 26.8 in Docker Compose (realm `evora`, public client `evora-mobile` with code flow + PKCE); the API validates its tokens via JWKS (RS256/ES256; `iss`, `aud` contains `evora-api`, UUID `sub`), fail-closed when unconfigured, stateless, default security headers, opt-in CORS. 68 automated tests, plus a live Keycloak-to-API check.
 - **Step 2 — Charging station discovery, journeys, charging sessions, battery consumption APIs (`NOT STARTED`).**
-- **Step 3 — Battery-spec catalog seed data (`NOT STARTED`):** needs curated, source-attributed specifications and a new migration (applied in a migration window).
-- Connect the backend to **Supabase PostgreSQL** for cloud environments while keeping Docker PostgreSQL 17 for local development (blocked on the production migration checkpoints).
+- **Step 3 — Battery-spec catalog seed data (`NOT STARTED`):** needs curated, source-attributed specifications and a new migration.
+- **Production hosting (`NOT DECIDED`):** where PostgreSQL and Keycloak run in production (self-hosted or managed), with TLS, backups and a production Keycloak setup (not `start-dev`).
+- **Account deletion (`NOT STARTED`):** remove a user's EVORA data when their Keycloak account is deleted.
 
 ## Phase 4: Offline-First Mobile Sync & SQLite Integration
 
 - Implement **SQLite** local persistence and offline sync queues in the **React Native Android** app (`frontend/`).
-- Connect `frontend/` screens to versioned Spring Boot `/api/v1` endpoints with Supabase Auth session handling and conflict-safe offline journey recovery.
+- Connect `frontend/` screens to versioned Spring Boot `/api/v1` endpoints with Keycloak sign-in (OIDC authorization code + PKCE) and conflict-safe offline journey recovery.
 
 ## Phase 5: Battery Intelligence, Telemetry & Agentic Recommendations
 

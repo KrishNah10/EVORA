@@ -9,6 +9,7 @@ Backend service for **EVORA — Offline-First Agentic EV Journey Planner**, prov
 - **Build Tool:** Maven Wrapper (`mvnw.cmd` / `mvnw`, Apache Maven 3.10.2)
 - **Database:** PostgreSQL 17 (`postgres:17-alpine` via Docker Compose)
 - **Database Migrations:** Flyway (`spring-boot-starter-flyway`, `flyway-database-postgresql`)
+- **Sign-in:** Keycloak 26.8 (OpenID Connect) via Docker Compose; the API is an OAuth2 resource server
 - **Modules:**
   - Spring Web MVC (`spring-boot-starter-webmvc`)
   - Spring Data JPA (`spring-boot-starter-data-jpa`)
@@ -23,32 +24,33 @@ Backend service for **EVORA — Offline-First Agentic EV Journey Planner**, prov
 backend/
 ├── docs/
 │   ├── DATABASE_DESIGN.md            # 9-entity model, constraints, implementation notes
-│   ├── SUPABASE_SETUP.md             # Supabase project, Session Pooler, SSL, env vars
-│   └── database/security/            # Role/schema provisioning runbook + tested SQL (cloud & local)
-│       ├── README.md
-│       ├── cloud/                    # step3_provision, p001 auth FK, rollbacks, verify_readonly
-│       └── local/                    # init/ (mounted by compose.yaml), privileged/ (p001-local)
+│   ├── PHASE_2_COMPLETION_REPORT.md  # historical (Supabase-era) Phase 2 report
+│   └── archive/supabase/             # cleanup script for the former Supabase project
+├── keycloak/
+│   └── evora-realm.json              # realm "evora" + client "evora-mobile", imported on first start
 ├── src/
 │   ├── main/
 │   │   ├── java/com/evora/backend/
-│   │   │   ├── controller/           # HealthController
-│   │   │   ├── dto/                  # HealthResponse
+│   │   │   ├── config/               # security, CORS, OpenAPI, @DatabaseBacked
+│   │   │   ├── controller/           # health, profile, vehicle, battery-spec endpoints
+│   │   │   ├── dto/                  # request/response records
 │   │   │   ├── entity/               # 9 JPA entities, BaseEntity, SyncableEntity
 │   │   │   │   └── enums/            # 18 enums persisted as CHECK-constrained VARCHAR
 │   │   │   ├── repository/           # 9 Spring Data repositories (user-owned = owner-scoped only)
-│   │   │   ├── service/              # HealthService
+│   │   │   ├── security/             # OIDC JWT decoder, AuthenticatedUser
+│   │   │   ├── service/              # business logic
 │   │   │   └── EvoraBackendApplication.java
 │   │   └── resources/
-│   │       ├── db/migration/         # V1..V5 + afterMigrate.sql callback
+│   │       ├── db/migration/         # V1..V5
 │   │       ├── application.yml       # common + default "local" profile (no database)
-│   │       ├── application-dev.yml   # local Docker PostgreSQL 17
-│   │       ├── application-supabase.yml
-│   │       └── application-migrate.yml  # one-off Flyway job (no runtime pool)
+│   │       └── application-dev.yml   # local Docker PostgreSQL 17 + local Keycloak
 │   └── test/java/com/evora/backend/
+│       ├── api/                      # HTTP-level API and security ITs
 │       ├── controller/ service/      # unit + MVC tests
-│       ├── database/                 # migration, role-security, integrity, migrate-profile ITs
-│       ├── repository/               # repository ITs (as evora_app_runtime)
-│       └── support/                  # Testcontainers PostgreSQL 17 harness + fixtures
+│       ├── database/                 # migration and referential-integrity ITs
+│       ├── repository/               # repository ITs
+│       ├── security/                 # decoder and principal unit tests
+│       └── support/                  # Testcontainers PostgreSQL 17 harness, test tokens, fixtures
 ├── .env.example
 ├── compose.yaml
 ├── mvnw / mvnw.cmd
@@ -58,7 +60,7 @@ backend/
 ## Prerequisites
 
 - **JDK 25** (e.g., Android Studio bundled JBR `25.0.4` or another JDK 25 installation)
-- **Docker Desktop** (for running local PostgreSQL 17 via `compose.yaml`)
+- **Docker Desktop** (for running local PostgreSQL 17 and Keycloak via `compose.yaml`)
 - `JAVA_HOME` pointing to the JDK 25 directory (no global Maven installation required)
 
 Example for current PowerShell session:
@@ -79,15 +81,24 @@ Local credentials are kept out of Git using `backend/.env` (listed in `.gitignor
    ```
 
 2. Edit `.env` and set a strong local password for `POSTGRES_PASSWORD` and `DB_PASSWORD` (both must match for the local Docker PostgreSQL container).
+3. Optional: set `KEYCLOAK_ADMIN_PASSWORD` to get a Keycloak admin console login. It is only read when the Keycloak volume is first created.
 
-## PostgreSQL Setup (Docker Compose)
+## PostgreSQL and Keycloak (Docker Compose)
 
-`compose.yaml` defines a PostgreSQL 17 (`postgres:17-alpine`) service (`evora-postgres-dev`) with:
+`compose.yaml` defines two services.
+
+PostgreSQL 17 (`postgres:17-alpine`, container `evora-postgres-dev`):
 - Database: `evora_dev`
-- User: `evora_app`
+- User: `evora_app`, the only login. It owns schema `evora`, runs Flyway, and serves the application.
 - Port: `5432`
 - Persistent volume: `evora_postgres_data`
 - Health check: `pg_isready`
+
+Keycloak 26.8.2 (container `evora-keycloak-dev`, development mode):
+- URL: `http://localhost:8081` (`KEYCLOAK_URL` / `KEYCLOAK_PORT`); admin console at `/admin` when `KEYCLOAK_ADMIN_PASSWORD` was set
+- Realm `evora`, imported from `keycloak/evora-realm.json` on the first start only (later edits need a re-import or the admin console)
+- Persistent volume: `evora_keycloak_data` (users and sessions)
+- Health check: readiness endpoint on the management port
 
 From `EVORA/backend`:
 
@@ -95,7 +106,7 @@ From `EVORA/backend`:
 # Validate Compose configuration
 docker compose config --quiet
 
-# Start PostgreSQL in the background and wait until healthy
+# Start PostgreSQL and Keycloak in the background and wait until both are healthy
 docker compose up -d --wait
 
 # Check container status
@@ -105,23 +116,32 @@ docker compose ps
 docker exec evora-postgres-dev pg_isready -U evora_app -d evora_dev
 ```
 
-### Stopping PostgreSQL
+### Stopping the services
 
 ```powershell
-# Stop the container while preserving the database volume
+# Stop the containers while preserving the volumes
 docker compose stop
 
-# Or stop and remove containers/network (data volume evora_postgres_data is kept)
+# Or stop and remove containers/network (volumes evora_postgres_data and evora_keycloak_data are kept)
 docker compose down
 ```
 
-> **Note:** Avoid running `docker compose down -v` unless you intentionally want to wipe the local database volume.
+> **Note:** Avoid running `docker compose down -v` unless you intentionally want to wipe the local database and all local Keycloak users.
+
+## Sign-in (Keycloak)
+
+The realm `evora` allows self-registration with e-mail as the username, enforces a 12-character minimum password, and locks out brute-force attempts. E-mail verification and password reset are off because the local setup has no mail server.
+
+The mobile app uses the public client `evora-mobile`: authorization code flow with PKCE (`S256`) only, with redirect URIs `evora://*` and `exp://*`. Its access tokens carry the `evora-api` audience the backend requires, and ID tokens do not.
+
+- **Issuer:** `<KEYCLOAK_URL>/realms/evora`. `KEYCLOAK_URL` fixes it, so it is the same however Keycloak is reached. To test on a phone, set `KEYCLOAK_URL` to this computer's LAN address and point `EVORA_JWT_ISSUER` / `EVORA_JWT_JWKS_URI` at the same host.
+- **Manual API calls (curl):** `evora-mobile` deliberately has no password grant. For local experiments, create a separate client in the admin console with *Direct access grants* and an `evora-api` audience mapper. Never enable the password grant on `evora-mobile`.
 
 ## Profiles & Startup Commands
 
 ### 1. `dev` Profile (PostgreSQL + JPA + Flyway enabled)
 
-Ensure `evora-postgres-dev` is healthy, then start the backend with the `dev` profile from `EVORA/backend`:
+Ensure `evora-postgres-dev` and `evora-keycloak-dev` are healthy, then start the backend with the `dev` profile from `EVORA/backend`:
 
 ```powershell
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
@@ -141,15 +161,7 @@ $env:SPRING_PROFILES_ACTIVE = "dev"
 .\mvnw.cmd spring-boot:run
 ```
 
-### 2. `migrate` Profile (One-Off Flyway Job)
-
-Runs Flyway only, as the login given in `MIGRATION_DATABASE_URL` / `MIGRATION_DATABASE_USERNAME` / `MIGRATION_DATABASE_PASSWORD`, and exits. It starts no web server, no JPA and no application connection pool. This is the supported way to migrate Supabase inside an approved migration window, and to migrate a role-separated local database as `evora_migrator`. Procedure: [docs/database/security/README.md](docs/database/security/README.md).
-
-```powershell
-.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=migrate"
-```
-
-### 3. Default `local` Profile (No Database)
+### 2. Default `local` Profile (No Database)
 
 When no profile is specified, `spring.profiles.default: local` excludes DataSource, JPA, and Hibernate auto-configuration so health-only tests and smoke checks run without PostgreSQL:
 
@@ -160,9 +172,9 @@ When no profile is specified, `spring.profiles.default: local` excludes DataSour
 ## Flyway Database Migrations
 
 - Migration scripts live in `src/main/resources/db/migration/` using Flyway naming (`V<version>__<description>.sql`).
-- Current migrations: `V1` (schema `evora`), `V2` (user profiles, battery specs, vehicles), `V3` (charging stations, connectors), `V4` (journeys, routes, charging sessions), `V5` (battery consumption records), plus the `afterMigrate.sql` callback that keeps `evora_app_runtime` away from `flyway_schema_history`.
-- `fk_user_profiles_auth_user` (`user_profiles.id -> auth.users.id`) is **not** a Flyway migration. A privileged step attaches it right after `V2` (see [DATABASE_DESIGN.md §5.1](docs/DATABASE_DESIGN.md)). On a local volume without the `auth` stub, the constraint is simply absent.
-- In the `dev` profile, Flyway runs automatically on application startup against schema `evora` and tracks applied versions in `evora.flyway_schema_history`. By default it uses the datasource login; set `DB_FLYWAY_USERNAME`/`DB_FLYWAY_PASSWORD` for the role-separated setup.
+- Current migrations: `V1` (schema `evora`), `V2` (user profiles, battery specs, vehicles), `V3` (charging stations, connectors), `V4` (journeys, routes, charging sessions), `V5` (battery consumption records).
+- `user_profiles` is the root of all user-owned data. Its `id` is the Keycloak user id (token `sub`); identities live in Keycloak, so there is no foreign key to an auth table.
+- In the `dev` profile, Flyway runs automatically on application startup as `evora_app` against schema `evora` and tracks applied versions in `evora.flyway_schema_history`.
 - Hibernate runs with `ddl-auto: validate`, so schema changes must always be introduced via Flyway migrations.
 
 To inspect applied migrations in PostgreSQL:
@@ -193,11 +205,11 @@ docker exec evora-postgres-dev psql -U evora_app -d evora_dev -c "SELECT install
 
 ## REST API (`/api/v1`)
 
-Every endpoint except the health probes needs a Supabase Auth access token: `Authorization: Bearer <access_token>`.
-The backend validates it against the project JWKS (`SUPABASE_JWKS_URL`; ES256 or RS256 only), and checks
-`iss` (`<SUPABASE_PROJECT_URL>/auth/v1`), `aud = authenticated`, `role = authenticated`, expiry, and a UUID `sub`.
-The user id always comes from `sub`; a `userId` in a request body is ignored. When `SUPABASE_JWKS_URL` is
-blank, every token is rejected (fail closed).
+Every endpoint except the health probes needs a Keycloak access token: `Authorization: Bearer <access_token>`.
+The backend verifies the signature against the realm's JWKS (`EVORA_JWT_JWKS_URI`; RS256 or ES256 only) and checks
+`iss` (`EVORA_JWT_ISSUER`), that `aud` contains `evora-api` (`EVORA_JWT_AUDIENCE`), expiry, and a UUID `sub`.
+The `dev` profile defaults both URLs to the local Keycloak. The user id always comes from `sub`; a `userId` in
+a request body is ignored. When `EVORA_JWT_JWKS_URI` is blank, every token is rejected (fail closed).
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -229,16 +241,16 @@ Run compile, all tests, and package build using Maven Wrapper:
 .\mvnw.cmd package
 ```
 
-`.\mvnw.cmd test` runs 82 tests. Besides the unit, MVC and context tests, the integration tests start **disposable** `postgres:17-alpine` containers through Testcontainers, so **Docker Desktop must be running**. Each container is initialised with the repository's `docs/database/security/local/init` scripts. Flyway runs as `evora_migrator`, `p001-local` attaches the auth FK, and the application runs as `evora_app_runtime`. They verify:
+`.\mvnw.cmd test` runs 68 tests. Besides the unit, MVC and context tests, the integration tests start a **disposable** `postgres:17-alpine` container through Testcontainers, so **Docker Desktop must be running**. It is set up like `compose.yaml`: `evora_app` runs Flyway and the application. They verify:
 
-- `MigrationAndRoleSecurityIntegrationTest`: `V1`–`V5` order and owner, the runtime privilege matrix (DML only, no DDL/TRUNCATE, no `auth`, no Flyway history), role attributes, function `EXECUTE` revocation, and RLS state.
-- `ReferentialIntegrityIntegrationTest`: cross-tenant composite FKs, column-list `SET NULL`, the deferred invariants, `auth.users` cascade, `CHECK` and partial unique constraints.
+- `MigrationIntegrationTest`: `V1`–`V5` order, the exact table set, `user_profiles` as the root table, no `PUBLIC` access to `evora`, RLS state, and the invariant trigger functions.
+- `ReferentialIntegrityIntegrationTest`: cross-tenant composite FKs, column-list `SET NULL`, the deferred invariants, the `user_profiles` cascade, `CHECK` and partial unique constraints.
 - `RepositoryIntegrationTest`: every repository through JPA (after Hibernate `validate`), owner scoping, `jsonb` and enum round trips.
-- `MigrateProfileIntegrationTest`: the `migrate` profile migrates without any application `DataSource` and is repeatable.
-- `ApiSecurityIntegrationTest`, `CorsConfiguredIntegrationTest`: public vs protected endpoints, 11 kinds of rejected token (expired, wrong issuer/audience/role, foreign key, `alg: none`, ...), security headers, no session cookie, CORS, problem-details errors, and the OpenAPI document.
+- `ApiSecurityIntegrationTest`, `CorsConfiguredIntegrationTest`: public vs protected endpoints, 11 kinds of rejected token (expired, wrong issuer or realm, missing or wrong audience, ID token, foreign key, `alg: none`, ...), security headers, no session cookie, CORS, problem-details errors, and the OpenAPI document.
+- `OidcJwtDecodersTest`: fail-closed and startup checks, and display names from the standard OIDC claims.
 - `ProfileApiIntegrationTest`, `VehicleApiIntegrationTest`: lazy profile provisioning, cross-user isolation (`404`), owner taken only from the token, default-vehicle switching, validation, `409` conflicts, soft delete, and the read-only spec catalog. Tokens are signed with an in-memory ES256 key and verified by the production decoder.
 
-These tests never touch `evora-postgres-dev` or the `evora_postgres_data` volume.
+These tests never touch `evora-postgres-dev`, Keycloak, or the local volumes.
 
 ## Troubleshooting
 
@@ -247,5 +259,7 @@ These tests never touch `evora-postgres-dev` or the `evora_postgres_data` volume
 - **`Could not resolve placeholder 'DB_PASSWORD'`:** Ensure `backend/.env` exists (copied from `.env.example`) or export `DB_PASSWORD` in your shell before running with the `dev` profile, and run commands from `EVORA/backend`.
 - **Port `5432` already in use:** Another local PostgreSQL instance is bound to `5432`. Stop the conflicting service or set `POSTGRES_PORT` and `DB_PORT` to a free port in `.env`.
 - **Integration tests fail with `Could not find a valid Docker environment`:** Start Docker Desktop. Testcontainers needs a running Docker engine; the unit tests alone do not.
-- **`permission denied for database ...` while migrating as `evora_migrator`:** `V1` runs `CREATE SCHEMA IF NOT EXISTS`, which checks database `CREATE` even when the schema exists. Locally `02-local-roles.sql` grants it. In Supabase it is granted only for the first migration window (security runbook §3).
+- **Every API call returns `401` in `dev`:** Check that Keycloak is healthy (`docker compose ps`) and that the token's `iss` (always `<KEYCLOAK_URL>/realms/evora`) equals `EVORA_JWT_ISSUER` exactly, including host and port. After changing `KEYCLOAK_URL`, update `EVORA_JWT_ISSUER` and `EVORA_JWT_JWKS_URI` too.
+- **Keycloak keeps restarting with `bootstrap-admin-username available only when bootstrap admin password is set`:** Use the compose file from this repository; its entrypoint unsets the admin variables when `KEYCLOAK_ADMIN_PASSWORD` is empty.
+- **Realm changes in `keycloak/evora-realm.json` have no effect:** The realm is imported only when it does not exist yet. Recreate the Keycloak volume (`docker compose down`, `docker volume rm evora_keycloak_data`, `docker compose up -d --wait`); this deletes local Keycloak users.
 - **Flyway checksum mismatch:** Never edit an already-applied `V*__*.sql` migration file; add a new incremented migration (e.g., `V2__...sql`) instead.

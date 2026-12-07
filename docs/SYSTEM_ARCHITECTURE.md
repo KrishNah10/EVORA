@@ -29,7 +29,7 @@
 |  +-------------------------+    +----------------------------------+  |
 |  | Spring Boot REST API    |    | Provider-Independent AI Service  |  |
 |  | - OpenAPI / Validation  |--->| - Tool-Calling Orchestrator      |  |
-|  | - Supabase JWT / Sync   |    | - Grounded Deterministic Tools   |  |
+|  | - OIDC JWT / Sync       |    | - Grounded Deterministic Tools   |  |
 |  +------------+------------+    +----------------+-----------------+  |
 |               |                                  |                    |
 |               v                                  v                    |
@@ -43,7 +43,7 @@
 |  +---------------+-------------------------------+-----------------+  |
 |                  |                               |                    |
 |  +---------------v------------+    +-------------v-----------------+  |
-|  | Supabase PostgreSQL 17     |    | External Infrastructure       |  |
+|  | PostgreSQL 17              |    | External Infrastructure       |  |
 |  | (Spring Data JPA + Flyway) |    | - Valhalla (OSM + Elevation)  |  |
 |  | - Stations & Freshness     |    | - Public / Partner CPO Feeds  |  |
 |  | - Vehicles & Trips         |    | - Tile Provider / LLM APIs    |  |
