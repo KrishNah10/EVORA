@@ -52,7 +52,7 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
-		<!-- Validates Supabase Auth access tokens (JWKS, ES256) on /api/v1 requests. -->
+		<!-- Validates OpenID Connect (Keycloak) access tokens via JWKS on /api/v1 requests. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>

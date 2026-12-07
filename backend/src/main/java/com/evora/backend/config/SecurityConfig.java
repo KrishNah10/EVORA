@@ -1,6 +1,6 @@
 package com.evora.backend.config;
 
-import com.evora.backend.security.SupabaseJwtDecoders;
+import com.evora.backend.security.OidcJwtDecoders;
 import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -20,7 +20,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 /**
  * Stateless bearer-token security for the EVORA API.
  * <ul>
- *   <li>Every request needs a valid Supabase access token except the health probes and the OpenAPI document
+ *   <li>Every request needs a valid access token from the OpenID Connect provider (Keycloak) except the health probes and the OpenAPI document
  *       (which is only served by the {@code dev} profile).</li>
  *   <li>No sessions and no cookies, so CSRF protection is unnecessary and disabled; tokens travel only in the
  *       {@code Authorization} header.</li>
@@ -62,7 +62,7 @@ public class SecurityConfig {
 
     @Bean
     JwtDecoder jwtDecoder(EvoraSecurityProperties properties) {
-        return SupabaseJwtDecoders.fromProperties(properties.jwt());
+        return OidcJwtDecoders.fromProperties(properties.jwt());
     }
 
     @Bean

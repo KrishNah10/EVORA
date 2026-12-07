@@ -16,10 +16,10 @@ springdoc:
 evora:
   security:
     jwt:
-      # Supabase JWKS endpoint and issuer. Blank jwks-uri = every bearer token is rejected (fail closed).
-      jwks-uri: ${SUPABASE_JWKS_URL:}
-      issuer: ${SUPABASE_JWT_ISSUER:${SUPABASE_PROJECT_URL:}/auth/v1}
-      audience: authenticated
+      # OpenID Connect provider (Keycloak). Blank jwks-uri = every bearer token is rejected (fail closed).
+      issuer: ${EVORA_JWT_ISSUER:}
+      jwks-uri: ${EVORA_JWT_JWKS_URI:}
+      audience: ${EVORA_JWT_AUDIENCE:evora-api}
     cors:
       # Comma-separated exact origins for browser clients (e.g. Expo web). Native mobile apps need none.
       allowed-origins: ${EVORA_CORS_ALLOWED_ORIGINS:}

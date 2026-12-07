@@ -16,7 +16,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class OpenApiConfig {
 
-    static final String BEARER_SCHEME = "supabaseBearer";
+    static final String BEARER_SCHEME = "bearerAuth";
 
     @Bean
     OpenAPI evoraOpenApi() {
@@ -24,8 +24,8 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("EVORA API")
                         .version("v1")
-                        .description("Battery-aware EV journey planner API. Authenticate with a Supabase Auth "
-                                + "access token. Errors use RFC 9457 problem details."))
+                        .description("Battery-aware EV journey planner API. Authenticate with an access token "
+                                + "from the EVORA Keycloak realm. Errors use RFC 9457 problem details."))
                 .components(new Components().addSecuritySchemes(BEARER_SCHEME, new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
                         .scheme("bearer")

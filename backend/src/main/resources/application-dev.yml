@@ -25,6 +25,13 @@ springdoc:
   api-docs:
     enabled: true
 
+evora:
+  security:
+    jwt:
+      # Local Keycloak from compose.yaml (realm import: keycloak/evora-realm.json).
+      issuer: ${EVORA_JWT_ISSUER:http://localhost:8081/realms/evora}
+      jwks-uri: ${EVORA_JWT_JWKS_URI:http://localhost:8081/realms/evora/protocol/openid-connect/certs}
+
 management:
   endpoint:
     health:

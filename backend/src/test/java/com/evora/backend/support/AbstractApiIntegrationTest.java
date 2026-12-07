@@ -1,6 +1,6 @@
 package com.evora.backend.support;
 
-import com.evora.backend.security.SupabaseJwtDecoders;
+import com.evora.backend.security.OidcJwtDecoders;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -38,7 +38,7 @@ public abstract class AbstractApiIntegrationTest extends AbstractPostgresIntegra
         @Bean
         @Primary
         JwtDecoder testJwtDecoder() {
-            return SupabaseJwtDecoders.create(TestJwt.keys(), TestJwt.ISSUER, TestJwt.AUDIENCE);
+            return OidcJwtDecoders.create(TestJwt.keys(), TestJwt.ISSUER, TestJwt.AUDIENCE);
         }
     }
 }

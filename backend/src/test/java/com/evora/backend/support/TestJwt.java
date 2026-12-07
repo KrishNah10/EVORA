@@ -18,19 +18,20 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Issues Supabase-shaped ES256 access tokens signed by an in-memory key, for tests only.
+ * Issues Keycloak-shaped access tokens signed by an in-memory ES256 key, for tests only.
  * <p>
- * {@link #keys()} publishes the matching public key the way the Supabase JWKS endpoint does, so tests exercise
- * the production decoder ({@code SupabaseJwtDecoders.create}) with real signature verification.
+ * {@link #keys()} publishes the matching public key the way the Keycloak JWKS endpoint does, so tests exercise
+ * the production decoder ({@code OidcJwtDecoders.create}) with real signature verification.
  */
 public final class TestJwt {
 
-    public static final String ISSUER = "https://evora-test.supabase.co/auth/v1";
-    public static final String AUDIENCE = "authenticated";
+    public static final String ISSUER = "https://auth.evora.test/realms/evora";
+    public static final String AUDIENCE = "evora-api";
     private static final String KEY_ID = "evora-test-key";
 
     private static final ECKey SIGNING_KEY = generate(KEY_ID);
@@ -56,7 +57,7 @@ public final class TestJwt {
         }
     }
 
-    /** Builder with valid Supabase defaults; each setter breaks or changes one property. */
+    /** Builder with valid Keycloak defaults; each setter breaks or changes one property. */
     public static final class Builder {
         private final Map<String, Object> claims = new LinkedHashMap<>();
         private Instant expiresAt = Instant.now().plus(Duration.ofMinutes(5));
@@ -64,8 +65,9 @@ public final class TestJwt {
 
         private Builder() {
             claims.put("iss", ISSUER);
-            claims.put("aud", AUDIENCE);
-            claims.put("role", "authenticated");
+            claims.put("aud", List.of(AUDIENCE, "account"));
+            claims.put("azp", "evora-mobile");
+            claims.put("typ", "Bearer");
         }
 
         public Builder subject(String subject) {
@@ -80,16 +82,12 @@ public final class TestJwt {
             return claim("aud", audience);
         }
 
-        public Builder role(String role) {
-            return claim("role", role);
-        }
-
         public Builder email(String email) {
             return claim("email", email);
         }
 
-        public Builder fullName(String fullName) {
-            return claim("user_metadata", Map.of("full_name", fullName));
+        public Builder name(String name) {
+            return claim("name", name);
         }
 
         public Builder expiresAt(Instant instant) {

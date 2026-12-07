@@ -19,7 +19,7 @@ class ProfileApiIntegrationTest extends AbstractApiIntegrationTest {
     @Test
     void firstRequestProvisionsProfileFromTokenMetadata() throws Exception {
         UUID user = newUser();
-        String token = TestJwt.forUser(user).fullName("Asha Menon").email("asha@example.test").bearer();
+        String token = TestJwt.forUser(user).name("Asha Menon").email("asha@example.test").bearer();
 
         String first = mvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
