@@ -3,6 +3,7 @@ package com.evora.backend.service;
 import com.evora.backend.dto.profile.ProfileResponse;
 import com.evora.backend.dto.profile.UpdateProfileRequest;
 import com.evora.backend.entity.UserProfile;
+import com.evora.backend.exception.AccountDeletedException;
 import com.evora.backend.exception.InvalidRequestException;
 import com.evora.backend.repository.UserProfileRepository;
 import com.evora.backend.security.AuthenticatedUser;
@@ -33,12 +34,15 @@ public class UserProfileService {
     /**
      * Returns the caller's profile, inserting it first if needed. Call this before loading any other entity
      * in the same transaction: the insert clears the persistence context.
+     *
+     * @throws AccountDeletedException if the caller's account was deleted (the profile is never recreated)
      */
     @Transactional
     public UserProfile ensureProfile(AuthenticatedUser user) {
         return profiles.findById(user.id()).orElseGet(() -> {
+            profiles.lockSubject(user.id());
             profiles.insertIfAbsent(user.id(), user.displayNameHint());
-            return profiles.findById(user.id()).orElseThrow();
+            return profiles.findById(user.id()).orElseThrow(AccountDeletedException::new);
         });
     }
 

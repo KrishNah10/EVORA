@@ -1,6 +1,6 @@
 # EVORA — Relational Database Architecture
 
-- **Document Status:** Phase 2 — Implemented (Flyway `V2`–`V5`, JPA entities and repositories, PostgreSQL 17 integration tests). Implementation notes: section 9.
+- **Document Status:** Phase 2 — Implemented (Flyway `V2`–`V5`, JPA entities and repositories, PostgreSQL 17 integration tests). Implementation notes: section 9. Phase 3 changes (`V6` schema, `V7` catalogue data): section 10.
 - **Platform change (Phase 3):** EVORA no longer uses Supabase. Identity moved to a self-hosted Keycloak realm, and the database is plain PostgreSQL 17. The schema is unchanged; only the `auth.users` link and the Supabase role setup were dropped. Production hosting is still to be decided.
 - **Database:** PostgreSQL 17 (local: Docker `evora_dev`, schema `evora`, single login `evora_app`)
 - **Identity:** Keycloak (OpenID Connect), realm `evora`
@@ -328,7 +328,7 @@ Stores EVORA-specific driver profile and preference settings keyed by the authen
 
 **Lifecycle & Deletion Behavior:**
 - **Provisioning:** Spring Boot lazily creates the `evora.user_profiles` row on the user's first authenticated API call (using the validated JWT `sub` UUID; `INSERT ... ON CONFLICT DO NOTHING`, so concurrent first calls are safe).
-- **Deletion (`ON DELETE CASCADE`):** Deleting a `user_profiles` row cascades through user-owned EVORA records (`vehicles`, `journeys`, `charging_sessions`, `battery_consumption_records`). Removing a user from Keycloak does **not** delete their EVORA data by itself; an account-deletion flow (Keycloak event listener or an API endpoint) is a later roadmap item.
+- **Deletion (`ON DELETE CASCADE`):** Deleting a `user_profiles` row cascades through user-owned EVORA records (`vehicles`, `journeys`, `charging_sessions`, `battery_consumption_records`). Removing a user from Keycloak does **not** delete their EVORA data by itself. The account-deletion flow (Phase 3, decision D2) deletes the profile through `DELETE /api/v1/me` first and records the subject in `evora.deleted_accounts` (section 10.3); see `docs/ACCOUNT_DELETION.md`.
 
 ---
 
@@ -344,21 +344,26 @@ Normalized static EV battery and charging capability catalog. Shared across vehi
 | `model_year` | `SMALLINT` | YES | `NULL` | `CHECK (model_year BETWEEN 2010 AND 2100)` |
 | `vehicle_category` | `VARCHAR(20)` | NO | — | `CHECK` in (`TWO_WHEELER`, `THREE_WHEELER`, `FOUR_WHEELER`, `COMMERCIAL`) |
 | `nominal_capacity_kwh` | `NUMERIC(8, 3)` | NO | — | Gross battery capacity (`> 0`) |
-| `usable_capacity_kwh` | `NUMERIC(8, 3)` | NO | — | Net usable energy (`> 0` and `<= nominal_capacity_kwh`) |
+| `usable_capacity_kwh` | `NUMERIC(8, 3)` | YES (since `V6`) | `NULL` | Net usable energy (`> 0` and `<= nominal_capacity_kwh`); `NULL` = not published |
 | `rated_range_km` | `NUMERIC(10, 3)` | YES | `NULL` | Claimed ARAI/MIDC/WLTP range (`> 0`) |
-| `baseline_efficiency_wh_per_km` | `NUMERIC(8, 3)` | NO | — | Reference consumption baseline (`> 0`) |
+| `baseline_efficiency_wh_per_km` | `NUMERIC(8, 3)` | YES (since `V6`) | `NULL` | Reference consumption baseline (`> 0`); `NULL` = not published |
 | `max_ac_charge_kw` | `NUMERIC(7, 2)` | YES | `NULL` | Max AC charge power (`>= 0`) |
 | `max_dc_charge_kw` | `NUMERIC(7, 2)` | YES | `NULL` | Max DC fast charge power (`>= 0`) |
-| `primary_connector_type` | `VARCHAR(32)` | NO | — | `CHECK` in (`TYPE_2`, `CCS2`, `CHADEMO`, `GB_T`, `BHARAT_AC_001`, `BHARAT_DC_001`, `IS_17017_2_6`, `PROPRIETARY_2W`) |
+| `primary_connector_type` | `VARCHAR(32)` | YES (since `V6`) | `NULL` | `CHECK` in (`TYPE_2`, `CCS2`, `CHADEMO`, `GB_T`, `BHARAT_AC_001`, `BHARAT_DC_001`, `IS_17017_2_6`, `PROPRIETARY_2W`) |
 | `secondary_connector_type` | `VARCHAR(32)` | YES | `NULL` | Same connector enum set |
 | `battery_chemistry` | `VARCHAR(32)` | YES | `NULL` | `CHECK` in (`LFP`, `NMC`, `NCA`, `LTO`, `OTHER`) |
 | `nominal_voltage_v` | `NUMERIC(6, 2)` | YES | `NULL` | Nominal pack voltage (`> 0`) |
 | `is_verified_catalog` | `BOOLEAN` | NO | `false` | `true` for curated catalog specs; `false` for custom specs |
+| `generation` | `VARCHAR(80)` | YES | `NULL` | *(V6)* Manufacturer generation/launch label; part of the catalogue identity |
+| `drive_layout` | `VARCHAR(10)` | YES | `NULL` | *(V6)* `CHECK` in (`FWD`, `RWD`, `AWD`); part of the catalogue identity |
+| `range_test_cycle` | `VARCHAR(80)` | YES | `NULL` | *(V6)* Test cycle as published for `rated_range_km`; verified rows with a range must have it |
+| `launched_on` | `DATE` | YES | `NULL` | *(V6)* `CHECK (launched_on >= 2000-01-01)` |
+| `variant_names` | `VARCHAR(300)` | YES | `NULL` | *(V6)* Manufacturer variant names that use this pack |
 | `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | Creation timestamp |
 | `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | Last update timestamp |
 
 **Indexes & Unique Constraints:**
-- Partial unique index `uq_vehicle_battery_specs_catalog` on `(LOWER(make), LOWER(model), LOWER(COALESCE(variant, '')), COALESCE(model_year, 0)) WHERE is_verified_catalog = true`.
+- Partial unique index `uq_vehicle_battery_specs_catalog` (redefined in `V6`) on `(LOWER(make), LOWER(model), LOWER(COALESCE(generation, '')), COALESCE(drive_layout, ''), nominal_capacity_kwh, COALESCE(model_year, 0)) WHERE is_verified_catalog = true`. The free-text `variant` is no longer part of the key. Before `V6` it was `(LOWER(make), LOWER(model), LOWER(COALESCE(variant, '')), COALESCE(model_year, 0))`.
 - Index `idx_vehicle_battery_specs_category_make` on `(vehicle_category, make, model)`.
 
 ---
@@ -388,7 +393,7 @@ Represents an individual user-owned EV. Does not store live SoC or duplicate sta
 
 **Indexes & Unique Constraints:**
 - Unique constraint `uq_vehicles_user_id_id` on `(user_id, id)` (enables composite ownership FKs from child tables).
-- Partial unique index `uq_vehicles_vin` on `(vin) WHERE vin IS NOT NULL AND deleted_at IS NULL`.
+- Partial unique index `uq_vehicles_user_vin` on `(user_id, vin) WHERE vin IS NOT NULL AND deleted_at IS NULL` (since `V6`; it replaced the global `uq_vehicles_vin`, whose `409` revealed that another account had registered a VIN).
 - Partial unique index `uq_vehicles_user_default` on `(user_id) WHERE is_default = true AND deleted_at IS NULL`.
 - Index `idx_vehicles_user_status` on `(user_id, vehicle_status) WHERE deleted_at IS NULL`.
 - Index `idx_vehicles_battery_spec` on `(battery_spec_id)`.
@@ -607,13 +612,15 @@ Time-ordered live/historical battery state and segment consumption records. Carr
 | Table | Classification | Ownership Key | Deletion Behavior |
 |---|---|---|---|
 | Keycloak user | Identity provider (external) | `sub` | Managed in Keycloak; not linked by a database FK |
-| `evora.user_profiles` | User-Owned (root) | `id` = token `sub` | Root of the cascade; deleted by the account-deletion flow (planned) |
+| `evora.user_profiles` | User-Owned (root) | `id` = token `sub` | Root of the cascade; deleted by `DELETE /api/v1/me` |
+| `evora.deleted_accounts` | Deletion tombstone (opaque subject only) | `subject_id` = token `sub` | Never deleted by the API; blocks tokens and profile re-creation for that subject |
 | `evora.vehicles` | User-Owned | `user_id` -> `user_profiles(id)` | `ON DELETE CASCADE` from `user_profiles` |
 | `evora.journeys` | User-Owned | `user_id`, `(user_id, vehicle_id)` | `ON DELETE CASCADE` from `vehicles` |
 | `evora.journey_routes` | Journey-Owned | via `journey_id` -> `journeys(id)` | `ON DELETE CASCADE` from `journeys` |
 | `evora.charging_sessions` | User-Owned | `user_id`, `(user_id, vehicle_id)`, optional `(user_id, journey_id)` | `ON DELETE CASCADE` from `vehicles`; `SET NULL` if `journey_id` or `station_id` deleted |
 | `evora.battery_consumption_records` | User-Owned | `user_id`, `(user_id, vehicle_id)`, optional `(user_id, journey_id)` | `ON DELETE CASCADE` from `vehicles`; `SET NULL` if `journey_id` deleted |
 | `evora.vehicle_battery_specs` | Shared Catalog | None (curated/shared) | `ON DELETE RESTRICT` when referenced by `vehicles` |
+| `evora.vehicle_battery_spec_sources` | Shared Catalog provenance | via `battery_spec_id` | `ON DELETE CASCADE` from `vehicle_battery_specs` |
 | `evora.charging_stations` & `charging_connectors` | Shared Infrastructure Catalog | None (shared) | `ON DELETE CASCADE` from station to connectors; `SET NULL` on historical sessions |
 
 ---
@@ -622,7 +629,7 @@ Time-ordered live/historical battery state and segment consumption records. Carr
 
 1. **Identity Outside the Database:**
    - **Risk:** With identities in Keycloak, nothing in PostgreSQL stops a profile from outliving its Keycloak user, or a token for a brand-new user from creating a profile.
-   - **Mitigation:** Profiles are created only from validated tokens of the configured realm and audience. Deleting a profile cascades through all user data; a Keycloak-driven account-deletion flow is planned.
+   - **Mitigation:** Profiles are created only from validated tokens of the configured realm and audience. Deleting a profile cascades through all user data. Since Phase 3 the API deletes the profile first, then the client runs Keycloak's `delete_account` action; `evora.deleted_accounts` refuses any profile re-creation and any request from a token issued before the deletion.
 2. **Composite FK Deletion Interactions (`charging_sessions` & `battery_consumption_records`):**
    - **Risk:** If `ON DELETE SET NULL` is defined on `(user_id, journey_id)` in PostgreSQL, deleting a `journeys` row would attempt to set **both** `user_id` and `journey_id` to `NULL`, failing because `user_id` is `NOT NULL`!
    - **Mitigation (implemented and tested):** PostgreSQL 15+ column-list `ON DELETE SET NULL (journey_id)` on `fk_charging_sessions_user_journey` and `fk_battery_consumption_user_journey` nulls only `journey_id` and preserves `user_id`. Integration testing found a second-order interaction: deleting a station or journey cascades to its connectors or routes, and the cascaded child action is queued **after** the parent's own `SET NULL`. Two consequences: (a) the "connector requires station" and "route requires journey" rules cannot be immediate `CHECK` constraints, so they are deferred constraint triggers; (b) the composite FK's action no longer matches once the parent column is `NULL`, so the single-column FKs `fk_charging_sessions_connector` and `fk_battery_consumption_route` carry the delete action.
@@ -631,7 +638,7 @@ Time-ordered live/historical battery state and segment consumption records. Carr
    - **Mitigation:** Enforce ownership in Spring Security + JPA + composite FKs, and only introduce RLS later if paired with a transaction-local `set_config('app.current_user_id', ...)` interceptor and a non-owner application login.
 4. **Offline Tombstone Consistency & Soft-Delete Propagation:**
    - **Risk:** Hard deletes on mobile SQLite or backend would break offline sync reconciliation.
-   - **Mitigation:** `vehicles`, `journeys`, `journey_routes`, and `charging_sessions` use `deleted_at` soft-delete tombstones and `sync_version`. Partial unique indexes (`uq_vehicles_user_default`, `uq_vehicles_vin`, `uq_journey_routes_selected`) include `WHERE deleted_at IS NULL` so archived/deleted items do not block new active defaults.
+   - **Mitigation:** `vehicles`, `journeys`, `journey_routes`, and `charging_sessions` use `deleted_at` soft-delete tombstones and `sync_version`. Partial unique indexes (`uq_vehicles_user_default`, `uq_vehicles_user_vin`, `uq_journey_routes_selected`) include `WHERE deleted_at IS NULL` so archived/deleted items do not block new active defaults.
 5. **`battery_consumption_records` Volume Growth:**
    - **Risk:** Unbounded 1Hz telemetry inserts degrade query and sync performance.
    - **Mitigation:** Mobile SQLite downsamples/aggregates telemetry intervals before sync; `recorded_at` enables future monthly range partitioning without schema redesign.
@@ -649,7 +656,9 @@ Time-ordered live/historical battery state and segment consumption records. Carr
 | `V3__create_charging_infrastructure_tables.sql` | `evora.charging_stations`, `evora.charging_connectors` (`uq_charging_connectors_station_id`), geo & status indexes | No `auth` dependency; shared catalog |
 | `V4__create_journey_and_session_tables.sql` | `evora.journeys` (`uq_journeys_user_id_id`, composite `user_id, vehicle_id` FK), `evora.journey_routes` (`uq_journey_routes_journey_id_id`, partial unique `is_selected`), `evora.charging_sessions` (composite ownership and station/connector FKs, `ON DELETE SET NULL (journey_id)`, deferred connector-requires-station trigger) | Uses PostgreSQL 15+ column-list `ON DELETE SET NULL (journey_id)` |
 | `V5__create_battery_consumption_table.sql` | `evora.battery_consumption_records` (direct `user_id`; composite `(user_id, vehicle_id)`, `(user_id, journey_id)` with `ON DELETE SET NULL (journey_id)`, and `(journey_id, journey_route_id)` FKs; deferred route-requires-journey trigger; time-series indexes) | Prepared for future `recorded_at` partitioning if needed |
-| `V6+` *(Future Phases)* | Reference Indian EV catalog seed data, sync checkpoint/outbox tables, normalized `journey_route_stops` if needed, PostGIS spatial index, and optional RLS hardening | Incremental forward-only migrations |
+| `V6__battery_spec_provenance_account_deletion_vin_privacy.sql` *(Phase 3)* | Catalogue provenance columns and `vehicle_battery_spec_sources`; `deleted_accounts`; per-owner VIN index | Additive or relaxing only; section 10 |
+| `V7__seed_tata_mahindra_battery_spec_catalog.sql` *(Phase 3)* | Data only: 30 verified Tata Motors / Mahindra specs and 68 sources, fixed UUIDs | Generated by `docs/catalog/generator/gen.py`; plain `INSERT`s fail rather than duplicate |
+| `V8+` *(Future Phases)* | Sync checkpoint/outbox tables, normalized `journey_route_stops` if needed, PostGIS spatial index, optional RLS hardening, further catalogue data | Incremental forward-only migrations |
 
 ---
 
@@ -666,3 +675,30 @@ Time-ordered live/historical battery state and segment consumption records. Carr
 | `waypoints_summary_json` | `String` + `@ColumnTransformer(write = "?::jsonb")` | Stores real `jsonb` without adding a JSON mapping dependency |
 | Repository surface | User-owned repositories extend `Repository` (not `JpaRepository`) and expose **only** owner-scoped finders plus `save`/`saveAndFlush`. Route reads join the owning journey | No unscoped `findById`/`findAll` that a Phase 3 service could misuse |
 | Schema validation | Hibernate `ddl-auto: validate` passes for all nine entities against the migrated schema | Mapping drift fails application startup |
+
+---
+
+## 10. Phase 3 Changes (`V6`, `V7`)
+
+Since Phase 3 there are 11 entities (`VehicleBatterySpecSource` and `DeletedAccount` added), 19 enums (`DriveLayout`) and 11 repositories.
+
+### 10.1 Catalogue provenance (decision D1)
+
+- `vehicle_battery_specs` gained `generation`, `drive_layout`, `range_test_cycle`, `launched_on` and `variant_names`. `usable_capacity_kwh`, `baseline_efficiency_wh_per_km` and `primary_connector_type` became nullable, because no manufacturer publishes usable capacity, an efficiency baseline would have to be invented, and not every official source states the connector.
+- `ck_vehicle_battery_specs_range_cycle`: a verified row with `rated_range_km` must name its `range_test_cycle`.
+- `evora.vehicle_battery_spec_sources` (`id`, `battery_spec_id` FK `ON DELETE CASCADE`, `source_url` `VARCHAR(1000)` matching `^https://[^\s]+$`, `source_title`, `publisher`, `published_on`, `verified_on` `NOT NULL`, `fields_covered`, `evidence_note`, timestamps). `UNIQUE (battery_spec_id, source_url)`; non-blank title, publisher and fields; `published_on <= verified_on`.
+- `V7` seeds 30 rows (Tata Motors 19, Mahindra 11) with 68 sources, all verified on 2026-12-07. Disputed or unpublished values are `NULL`; the conflicting figures stay in `evidence_note`. Row-by-row evidence: `docs/catalog/BATTERY_SPEC_CATALOG_PROPOSAL.md`.
+
+### 10.2 VIN privacy
+
+`uq_vehicles_vin` (global) was replaced by `uq_vehicles_user_vin (user_id, vin)`. Two accounts may now register the same VIN; one account still cannot hold it twice among live vehicles.
+
+### 10.3 Account deletion (decision D2)
+
+- `evora.deleted_accounts (subject_id UUID PK, deleted_at TIMESTAMPTZ NOT NULL DEFAULT now())` keeps only the opaque token subject.
+- `DELETE /api/v1/me` runs in one transaction: `pg_advisory_xact_lock(hashtextextended('evora.user_profiles:' || sub, 0))`, delete the profile (cascading to vehicles, journeys, routes, sessions, readings), insert the tombstone (`ON CONFLICT DO NOTHING`).
+- Profile creation takes the same lock and inserts only `WHERE NOT EXISTS` a tombstone, so a concurrent request cannot resurrect a deleted profile.
+
+### 10.4 Upgrade path
+
+An existing `V5` database upgrades in place: no table or row is dropped (`CatalogAndUpgradeMigrationIntegrationTest.anExistingV5DatabaseWithDataUpgradesToV7Intact`). `V7` fails rather than duplicating if an operator had already inserted a verified row with the same identity.

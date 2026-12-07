@@ -1,5 +1,6 @@
 package com.evora.backend.exception;
 
+import com.evora.backend.config.RequestSizeLimitFilter.RequestBodyTooLargeException;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -10,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -39,6 +41,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return body;
     }
 
+    @ExceptionHandler(AccountDeletedException.class)
+    ProblemDetail accountDeleted(AccountDeletedException ex) {
+        return problem(HttpStatus.FORBIDDEN, "Account deleted", ex.getMessage());
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     ProblemDetail conflict(DataIntegrityViolationException ex) {
         LOG.debug("Request rejected by a database constraint", ex);
@@ -61,6 +68,19 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                         "message", error.getDefaultMessage() == null ? "is invalid" : error.getDefaultMessage()))
                 .toList());
         return handleExceptionInternal(ex, body, headers, HttpStatus.BAD_REQUEST, request);
+    }
+
+    /** A chunked body that grew past the size cap surfaces here, wrapped by the JSON reader: report it as 413. */
+    @Override
+    protected ResponseEntity<Object> handleHttpMessageNotReadable(
+            HttpMessageNotReadableException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof RequestBodyTooLargeException tooLarge) {
+                ProblemDetail body = problem(HttpStatus.CONTENT_TOO_LARGE, "Payload too large", tooLarge.getMessage());
+                return handleExceptionInternal(ex, body, headers, HttpStatus.CONTENT_TOO_LARGE, request);
+            }
+        }
+        return super.handleHttpMessageNotReadable(ex, headers, status, request);
     }
 
     private static ProblemDetail problem(HttpStatus status, String title, String detail) {

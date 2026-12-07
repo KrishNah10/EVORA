@@ -11,14 +11,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Verifies that Flyway V1-V5 build the expected {@code evora} schema on a fresh PostgreSQL 17 database
+ * Verifies that Flyway V1-V7 build the expected {@code evora} schema on a fresh PostgreSQL 17 database
  * (Hibernate {@code ddl-auto: validate} has already passed when the context starts).
  */
 class MigrationIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final List<String> APPLICATION_TABLES = List.of(
             "user_profiles", "vehicle_battery_specs", "vehicles", "charging_stations", "charging_connectors",
-            "journeys", "journey_routes", "charging_sessions", "battery_consumption_records");
+            "journeys", "journey_routes", "charging_sessions", "battery_consumption_records",
+            "vehicle_battery_spec_sources", "deleted_accounts");
 
     @Autowired
     private JdbcTemplate appJdbc;
@@ -31,11 +32,11 @@ class MigrationIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
-    void flywayAppliedV1ToV5InOrder() {
+    void flywayAppliedV1ToV7InOrder() {
         List<Map<String, Object>> history = catalog.queryForList(
                 "SELECT version, success, installed_by FROM evora.flyway_schema_history "
                         + "WHERE version IS NOT NULL ORDER BY installed_rank");
-        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4", "5");
+        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4", "5", "6", "7");
         assertThat(history).allSatisfy(row -> {
             assertThat(row.get("success")).isEqualTo(true);
             assertThat(row.get("installed_by")).isEqualTo(APP_USER);

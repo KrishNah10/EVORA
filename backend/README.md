@@ -23,25 +23,26 @@ Backend service for **EVORA — Offline-First Agentic EV Journey Planner**, prov
 ```text
 backend/
 ├── docs/
-│   ├── DATABASE_DESIGN.md            # 9-entity model, constraints, implementation notes
+│   ├── DATABASE_DESIGN.md            # entity model, constraints, implementation notes
 │   ├── PHASE_2_COMPLETION_REPORT.md  # historical (Supabase-era) Phase 2 report
-│   └── archive/supabase/             # cleanup script for the former Supabase project
+│   └── archive/supabase/             # archived cleanup script for the former Supabase project (never run it)
+├── e2e/                              # live end-to-end harness (real Keycloak + API jar + throwaway PostgreSQL)
 ├── keycloak/
 │   └── evora-realm.json              # realm "evora" + client "evora-mobile", imported on first start
 ├── src/
 │   ├── main/
 │   │   ├── java/com/evora/backend/
-│   │   │   ├── config/               # security, CORS, OpenAPI, @DatabaseBacked
-│   │   │   ├── controller/           # health, profile, vehicle, battery-spec endpoints
+│   │   │   ├── config/               # security, CORS, OpenAPI, request-size cap, @DatabaseBacked
+│   │   │   ├── controller/           # health, profile, vehicle, catalogue, station, journey, session, reading endpoints
 │   │   │   ├── dto/                  # request/response records
-│   │   │   ├── entity/               # 9 JPA entities, BaseEntity, SyncableEntity
-│   │   │   │   └── enums/            # 18 enums persisted as CHECK-constrained VARCHAR
-│   │   │   ├── repository/           # 9 Spring Data repositories (user-owned = owner-scoped only)
-│   │   │   ├── security/             # OIDC JWT decoder, AuthenticatedUser
+│   │   │   ├── entity/               # 11 JPA entities, BaseEntity, SyncableEntity
+│   │   │   │   └── enums/            # 19 enums persisted as CHECK-constrained VARCHAR
+│   │   │   ├── repository/           # 11 Spring Data repositories (user-owned = owner-scoped only)
+│   │   │   ├── security/             # OIDC JWT decoder, AuthenticatedUser, DeletedAccountGuard
 │   │   │   ├── service/              # business logic
 │   │   │   └── EvoraBackendApplication.java
 │   │   └── resources/
-│   │       ├── db/migration/         # V1..V5
+│   │       ├── db/migration/         # V1..V7
 │   │       ├── application.yml       # common + default "local" profile (no database)
 │   │       └── application-dev.yml   # local Docker PostgreSQL 17 + local Keycloak
 │   └── test/java/com/evora/backend/
@@ -140,6 +141,10 @@ The mobile app uses the public client `evora-mobile`: authorization code flow wi
 - **Sign-out:** the app ends the Keycloak session at `<issuer>/protocol/openid-connect/logout` with its refresh
   token, which then stops working. The API is stateless, so an access token issued before sign-out stays valid until
   it expires (5 minutes, `accessTokenLifespan` in the realm).
+- **Account deletion:** the realm enables Keycloak's `delete_account` required action and gives every user the
+  `account/delete-account` role. The app first calls `DELETE /api/v1/me?confirm=true`, then opens the normal
+  authorization request with `kc_action=delete_account` (re-authentication, then Keycloak's confirmation page).
+  No admin credential is involved. Details: [`docs/ACCOUNT_DELETION.md`](../docs/ACCOUNT_DELETION.md).
 - **Manual API calls (curl):** `evora-mobile` deliberately has no password grant. For local experiments, create a separate client in the admin console with *Direct access grants* and an `evora-api` audience mapper. Never enable the password grant on `evora-mobile`.
 
 ## Profiles & Startup Commands
@@ -177,12 +182,16 @@ When no profile is specified, `spring.profiles.default: local` excludes DataSour
 ## Flyway Database Migrations
 
 - Migration scripts live in `src/main/resources/db/migration/` using Flyway naming (`V<version>__<description>.sql`).
-- Current migrations: `V1` (schema `evora`), `V2` (user profiles, battery specs, vehicles), `V3` (charging stations, connectors), `V4` (journeys, routes, charging sessions), `V5` (battery consumption records).
+- Current migrations: `V1` (schema `evora`), `V2` (user profiles, battery specs, vehicles), `V3` (charging stations, connectors), `V4` (journeys, routes, charging sessions), `V5` (battery consumption records), `V6` (battery-spec provenance columns and `vehicle_battery_spec_sources`, the `deleted_accounts` tombstone table, VIN unique per owner instead of globally), `V7` (data only: the verified Tata Motors / Mahindra catalogue, 30 specs with 68 sources; see `docs/catalog/` in the repository root).
 - `user_profiles` is the root of all user-owned data. Its `id` is the Keycloak user id (token `sub`); identities live in Keycloak, so there is no foreign key to an auth table.
 - In the `dev` profile, Flyway runs automatically on application startup as `evora_app` against schema `evora` and tracks applied versions in `evora.flyway_schema_history`.
 - Hibernate runs with `ddl-auto: validate`, so schema changes must always be introduced via Flyway migrations.
-- A database created before `V2`–`V5` existed (for example an older `evora-postgres-dev` volume) gets them on the
-  next `dev` start. They only create objects; nothing existing is dropped. Never edit an applied migration: add `V6`.
+- A database created before `V2`–`V7` existed (for example an older `evora-postgres-dev` volume) gets them on the
+  next `dev` start. `V6` relaxes three `NOT NULL` columns, adds columns and tables, and swaps two unique indexes
+  (the old global VIN index for a per-owner one, the old catalogue key for one that includes generation and drive
+  layout). No table or row is dropped, which `CatalogAndUpgradeMigrationIntegrationTest` checks by upgrading a
+  populated `V5` database. **Back up first** (see the repository's `docs/PHASE_3_HANDOVER.md`). Never edit an
+  applied migration: add `V8`.
 
 To inspect applied migrations in PostgreSQL:
 
@@ -222,13 +231,14 @@ a request body is ignored. When `EVORA_JWT_JWKS_URI` is blank, every token is re
 |---|---|---|
 | `GET` | `/api/v1/me` | Caller's profile; created on the first call (display name from the token) |
 | `PATCH` | `/api/v1/me` | Update display name, distance unit, currency (ISO 4217), timezone (IANA) |
+| `DELETE` | `/api/v1/me?confirm=true` | Immediately and permanently erase the caller's EVORA data (profile and everything it owns), record a tombstone, and return `{evoraDataDeleted, deletedAt, identityAccountDeleted: false, identityAccountAction: "delete_account"}`. The client then runs Keycloak's `delete_account` action. Without `confirm=true` it is a `400`. See [`docs/ACCOUNT_DELETION.md`](../docs/ACCOUNT_DELETION.md) |
 | `GET` | `/api/v1/vehicles` | Caller's vehicles (soft-deleted ones excluded) |
 | `POST` | `/api/v1/vehicles` | Create a vehicle; optional client-generated `id`; the first vehicle becomes the default |
 | `GET` | `/api/v1/vehicles/{id}` | One vehicle; another user's vehicle is a `404` |
 | `PATCH` | `/api/v1/vehicles/{id}` | Partial update; `""` clears optional text fields; `defaultVehicle: true` moves the default |
 | `DELETE` | `/api/v1/vehicles/{id}` | Soft delete (tombstone kept for offline sync) |
-| `GET` | `/api/v1/battery-specs?category=` | Verified battery-spec catalog (read-only) |
-| `GET` | `/api/v1/battery-specs/{id}` | One specification |
+| `GET` | `/api/v1/battery-specs?category=&make=&model=` | Verified battery-spec catalogue (read-only). All filters optional; `make` and `model` match exactly, ignoring case (max 100 characters). Sorted by make, model, launch date, generation, capacity, drive layout. Each entry carries its `sources` |
+| `GET` | `/api/v1/battery-specs/{id}` | One specification with its sources |
 | `GET` | `/api/v1/stations?minLat=&maxLat=&minLon=&maxLon=` | Stations in a bounding box (at most 2° per side), sorted by name. Optional `connectorType`, `minPowerKw` (a station matches when any one connector meets both) and `limit` (default 100, max 200). The response has `truncated: true` when more stations matched |
 | `GET` | `/api/v1/stations/{id}` | One station with its connectors |
 | `GET` | `/api/v1/journeys` | Caller's journeys, most recently updated first (soft-deleted ones excluded) |
@@ -270,15 +280,28 @@ a request body is ignored. When `EVORA_JWT_JWKS_URI` is blank, every token is re
   own (live) record is a `400` (it does not reveal whether the record exists). Query filters such as
   `?vehicleId=` or `?journeyId=` that point at someone else's record just return nothing.
 - **Station catalog:** shared and read-only through the API; it has no data until a station feed is imported.
-- **Battery-spec catalog:** the table has no owner column, so the API cannot create specs. The catalog is
-  seeded by operators, and it is empty until curated data is added in a new migration. Every vehicle needs a
-  `batterySpecId`, so until then vehicles (and the journeys, sessions and readings that need one) can only be
-  created in tests. Only specs marked verified are listed; any existing spec id is accepted.
+- **Battery-spec catalogue:** the table has no owner column, so the API cannot create specs. `V7` seeds 30
+  verified Tata Motors and Mahindra specifications (one row per model, generation, drive layout and battery
+  capacity), each with its public sources (URL, publisher, dates, fields covered, evidence note). Values the
+  sources did not establish are `null`, never guessed: `usableCapacityKwh` and `baselineEfficiencyWhPerKm` are
+  `null` for every V7 row, and `ratedRangeKm` is `null` where sources conflict. A non-null `ratedRangeKm` always
+  comes with its `rangeTestCycle` as published (for example `MIDC P1+P2`). Five rows still on hold, and the excluded models,
+  are listed in `docs/catalog/BATTERY_SPEC_CATALOG_PROPOSAL.md`. Only verified specs are listed; any existing
+  spec id is accepted for a vehicle.
+- **VIN:** unique per owner among live vehicles (index `uq_vehicles_user_vin`). Another account's VIN is neither
+  revealed nor blocking; reusing your own VIN is a `409` with the fixed conflict message.
+- **Request size:** bodies over 1 MiB (`evora.http.max-request-body-bytes`, default `1048576`) are rejected with
+  `413 Payload too large`, both when `Content-Length` declares it and when a chunked body exceeds it.
+- **Deleted accounts:** after `DELETE /api/v1/me`, every `/api/v1/**` request with that subject's token is a
+  `403` problem titled `Account deleted` (the access token may still be valid for up to 5 minutes).
 - **Status codes:** `200`/`201` (with `Location`)/`204` on success; `400` for validation, malformed JSON, wrong
-  types and refused state changes; `401` for a missing or invalid token; `404` for a missing resource *and* for
-  another user's (so nothing is revealed); `405`/`415` for a wrong method or content type; `409` for a database
-  conflict (reused id, duplicate VIN). `403` is not used: there are no roles yet, and ownership failures are
-  `404`/`400` by design. `422` is not used. Unexpected failures are a `500` with a fixed message.
+  types and refused state changes; `401` for a missing or invalid token; `403` only for a deleted account;
+  `404` for a missing resource *and* for another user's (so nothing is revealed); `405`/`415` for a wrong
+  method or content type; `409` for a database conflict (reused id, duplicate VIN of your own); `413` for an
+  oversized body. There are no roles yet, and ownership failures are `404`/`400` by design. `422` is not used.
+  Unexpected failures are a `500` with a fixed message.
+- **Rate limiting:** not implemented in the API. Keycloak's brute-force protection guards sign-in; request rate
+  limits belong in the reverse proxy or gateway chosen with production hosting (deferred).
 
 ## Testing Commands
 
@@ -290,9 +313,9 @@ Run compile, all tests, and package build using Maven Wrapper:
 .\mvnw.cmd package
 ```
 
-`.\mvnw.cmd test` runs 126 tests. Besides the unit, MVC and context tests, the integration tests start a **disposable** `postgres:17-alpine` container through Testcontainers, so **Docker Desktop must be running**. It is set up like `compose.yaml`: `evora_app` runs Flyway and the application. They verify:
+`.\mvnw.cmd -B clean verify` runs 153 tests (0 failures, 0 skipped on 2026-12-07). Besides the unit, MVC and context tests, the integration tests start a **disposable** `postgres:17-alpine` container through Testcontainers, so **Docker Desktop must be running**. It is set up like `compose.yaml`: `evora_app` runs Flyway and the application. They verify:
 
-- `MigrationIntegrationTest`: `V1`–`V5` order, the exact table set, `user_profiles` as the root table, no `PUBLIC` access to `evora`, RLS state, and the invariant trigger functions.
+- `MigrationIntegrationTest`: `V1`–`V7` order, the exact table set, `user_profiles` as the root table, no `PUBLIC` access to `evora`, RLS state, and the invariant trigger functions.
 - `ReferentialIntegrityIntegrationTest`: cross-tenant composite FKs, column-list `SET NULL`, the deferred invariants, the `user_profiles` cascade, `CHECK` and partial unique constraints.
 - `RepositoryIntegrationTest`: every repository through JPA (after Hibernate `validate`), owner scoping, `jsonb` and enum round trips.
 - `ApiSecurityIntegrationTest`, `CorsConfiguredIntegrationTest`: public vs protected endpoints, 11 kinds of rejected token (expired, wrong issuer or realm, missing or wrong audience, ID token, foreign key, `alg: none`, ...), security headers, no session cookie, CORS, problem-details errors, and the OpenAPI document.
@@ -302,9 +325,25 @@ Run compile, all tests, and package build using Maven Wrapper:
 - `ChargingSessionApiIntegrationTest`: vehicle and journey ownership, station/connector consistency, the status lifecycle with stamped and offline times, late corrections, list ordering and the journey filter, `409` on a reused id, and soft-delete tombstones.
 - `BatteryRecordApiIntegrationTest`: batch order and rounding, safe retries, all-or-nothing batches, ownership of every link (vehicle, journey, route), validation paths such as `records[1].vehicleId`, time windows, `truncated`, the latest reading, and append-only reads.
 - `ApiErrorHandlingIntegrationTest`: malformed JSON, wrong types, `405`/`415`, and an unexpected failure as a generic `500`, none of them leaking parser, exception or internal details.
-- `ProfileApiIntegrationTest`, `VehicleApiIntegrationTest`: lazy profile provisioning, cross-user isolation (`404`), owner taken only from the token, default-vehicle switching, validation, `409` conflicts, soft delete, and the read-only spec catalog. Tokens are signed with an in-memory ES256 key and verified by the production decoder.
+- `ProfileApiIntegrationTest`, `VehicleApiIntegrationTest`: lazy profile provisioning, cross-user isolation (`404`), owner taken only from the token, default-vehicle switching, validation, `409` conflicts, VIN unique per owner without revealing other accounts' VINs, soft delete, and the read-only spec catalog. Tokens are signed with an in-memory ES256 key and verified by the production decoder.
+- `CatalogAndUpgradeMigrationIntegrationTest`: the V7 catalogue (30 rows, 68 sources, every row traceable, no duplicate identity, range always with its cycle, unpublished and disputed values null, superseded figures kept as evidence), the new constraints, and an upgrade of a populated `V5` database to `V7` that keeps every row.
+- `BatterySpecCatalogApiIntegrationTest`: catalogue retrieval with sources, `make`/`model` filters and ordering for variant selection, association of a vehicle with a catalogue spec, and invalid spec ids.
+- `AccountDeletionApiIntegrationTest`: full cascade, other users untouched, confirmation and authentication required, idempotent retry, deletion without a profile, `403` for every later request, and full rollback on a database failure.
+- `RequestSizeLimitIntegrationTest`, `RequestSizeLimitFilterTest`: `413` for declared and for streamed oversized bodies.
 
 These tests never touch `evora-postgres-dev`, Keycloak, or the local volumes.
+
+### Live end-to-end check (optional)
+
+`e2e/Run-Phase3E2E.ps1` starts a throwaway PostgreSQL 17, a throwaway Keycloak 26.8.2 with the committed realm and
+the built API jar, then drives real sign-up, PKCE sign-in, the API flows and the two-step account deletion through
+Python clients. Passwords are random and held in memory; it never touches `evora-postgres-dev`, `.env` or any named
+volume. Requires Docker, Python 3 and a built jar:
+
+```powershell
+.\mvnw.cmd -B clean verify
+powershell -ExecutionPolicy Bypass -File e2e\Run-Phase3E2E.ps1
+```
 
 ## Troubleshooting
 

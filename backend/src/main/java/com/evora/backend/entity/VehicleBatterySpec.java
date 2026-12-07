@@ -8,14 +8,19 @@ import jakarta.persistence.Table;
 
 import com.evora.backend.entity.enums.BatteryChemistry;
 import com.evora.backend.entity.enums.ConnectorType;
+import com.evora.backend.entity.enums.DriveLayout;
 import com.evora.backend.entity.enums.VehicleCategory;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /**
  * Shared static EV battery and charging specification (catalog or custom).
  * <p>Maps {@code evora.vehicle_battery_specs} (Flyway-managed; see {@code db/migration}).
+ * <p>{@code null} means "not published by the manufacturer": catalogue values are never derived or guessed
+ * (see {@code docs/catalog/BATTERY_SPEC_CATALOG_PROPOSAL.md}). {@code nominalCapacityKwh} is the capacity as
+ * stated by the manufacturer; {@code usableCapacityKwh} is set only where a usable figure is published.
  */
 @Entity
 @Table(name = "vehicle_battery_specs", schema = "evora")
@@ -33,6 +38,19 @@ public class VehicleBatterySpec extends BaseEntity {
     @Column(name = "model_year")
     private Short modelYear;
 
+    @Column(name = "generation", length = 80)
+    private String generation;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "drive_layout", length = 10)
+    private DriveLayout driveLayout;
+
+    @Column(name = "launched_on")
+    private LocalDate launchedOn;
+
+    @Column(name = "variant_names", length = 300)
+    private String variantNames;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "vehicle_category", nullable = false, length = 20)
     private VehicleCategory vehicleCategory;
@@ -40,13 +58,16 @@ public class VehicleBatterySpec extends BaseEntity {
     @Column(name = "nominal_capacity_kwh", nullable = false, precision = 8, scale = 3)
     private BigDecimal nominalCapacityKwh;
 
-    @Column(name = "usable_capacity_kwh", nullable = false, precision = 8, scale = 3)
+    @Column(name = "usable_capacity_kwh", precision = 8, scale = 3)
     private BigDecimal usableCapacityKwh;
 
     @Column(name = "rated_range_km", precision = 10, scale = 3)
     private BigDecimal ratedRangeKm;
 
-    @Column(name = "baseline_efficiency_wh_per_km", nullable = false, precision = 8, scale = 3)
+    @Column(name = "range_test_cycle", length = 80)
+    private String rangeTestCycle;
+
+    @Column(name = "baseline_efficiency_wh_per_km", precision = 8, scale = 3)
     private BigDecimal baselineEfficiencyWhPerKm;
 
     @Column(name = "max_ac_charge_kw", precision = 7, scale = 2)
@@ -56,7 +77,7 @@ public class VehicleBatterySpec extends BaseEntity {
     private BigDecimal maxDcChargeKw;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "primary_connector_type", nullable = false, length = 32)
+    @Column(name = "primary_connector_type", length = 32)
     private ConnectorType primaryConnectorType;
 
     @Enumerated(EnumType.STRING)
@@ -114,6 +135,46 @@ public class VehicleBatterySpec extends BaseEntity {
 
     public void setModelYear(Short modelYear) {
         this.modelYear = modelYear;
+    }
+
+    public String getGeneration() {
+        return generation;
+    }
+
+    public void setGeneration(String generation) {
+        this.generation = generation;
+    }
+
+    public DriveLayout getDriveLayout() {
+        return driveLayout;
+    }
+
+    public void setDriveLayout(DriveLayout driveLayout) {
+        this.driveLayout = driveLayout;
+    }
+
+    public LocalDate getLaunchedOn() {
+        return launchedOn;
+    }
+
+    public void setLaunchedOn(LocalDate launchedOn) {
+        this.launchedOn = launchedOn;
+    }
+
+    public String getVariantNames() {
+        return variantNames;
+    }
+
+    public void setVariantNames(String variantNames) {
+        this.variantNames = variantNames;
+    }
+
+    public String getRangeTestCycle() {
+        return rangeTestCycle;
+    }
+
+    public void setRangeTestCycle(String rangeTestCycle) {
+        this.rangeTestCycle = rangeTestCycle;
     }
 
     public VehicleCategory getVehicleCategory() {
