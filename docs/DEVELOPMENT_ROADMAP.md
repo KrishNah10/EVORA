@@ -29,11 +29,15 @@ This roadmap enforces strict phase gating. Progress is tracked against verified 
 - **Step 4 — Flyway Migrations (`V2`–`V5`) & JPA Entities (`COMPLETED` on `feature/database-security-foundation`):**
   - `V2`–`V5` plus the `afterMigrate` callback, 9 JPA entities, 9 owner-scoped Spring Data repositories, the `migrate` job profile, and 43 automated tests, including Testcontainers PostgreSQL 17 integration tests of migrations, role privileges, and referential integrity.
 
-## Phase 3: Supabase Auth Integration & Core REST APIs
+## Phase 3: Supabase Auth Integration & Core REST APIs (`IN PROGRESS`)
 
-- Configure Spring Security JWT validation against **Supabase Auth** and lazy provisioning of `evora.user_profiles`.
-- Implement authenticated, ownership-scoped REST endpoints for vehicles, battery specifications, charging station discovery, journeys, charging sessions, and battery consumption tracking.
-- Connect the backend to **Supabase PostgreSQL** for cloud environments while keeping Docker PostgreSQL 17 for local development.
+- **Step 1 — Auth, profiles, vehicles, spec catalog (`COMPLETED` locally on `feature/phase3-auth-core-api`; not deployed):**
+  - Spring Security resource server validating Supabase access tokens via JWKS (ES256/RS256; `iss`, `aud`, `role`, UUID `sub`), fail-closed when unconfigured, stateless, default security headers, opt-in CORS.
+  - Lazy, race-safe provisioning of `evora.user_profiles`; `GET/PATCH /api/v1/me`; owner-scoped vehicle CRUD with soft delete and default-vehicle handling; read-only battery-spec catalog.
+  - RFC 9457 problem-details errors; OpenAPI v1 document (`dev` profile). 82 automated tests.
+- **Step 2 — Charging station discovery, journeys, charging sessions, battery consumption APIs (`NOT STARTED`).**
+- **Step 3 — Battery-spec catalog seed data (`NOT STARTED`):** needs curated, source-attributed specifications and a new migration (applied in a migration window).
+- Connect the backend to **Supabase PostgreSQL** for cloud environments while keeping Docker PostgreSQL 17 for local development (blocked on the production migration checkpoints).
 
 ## Phase 4: Offline-First Mobile Sync & SQLite Integration
 

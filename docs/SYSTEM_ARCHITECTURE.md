@@ -27,9 +27,9 @@
 |                     EVORA Backend Platform (backend/)                 |
 |                                                                       |
 |  +-------------------------+    +----------------------------------+  |
-|  | API Gateway (Fastify)   |    | Provider-Independent AI Service  |  |
+|  | Spring Boot REST API    |    | Provider-Independent AI Service  |  |
 |  | - OpenAPI / Validation  |--->| - Tool-Calling Orchestrator      |  |
-|  | - Optional Auth / Sync  |    | - Grounded Deterministic Tools   |  |
+|  | - Supabase JWT / Sync   |    | - Grounded Deterministic Tools   |  |
 |  +------------+------------+    +----------------+-----------------+  |
 |               |                                  |                    |
 |               v                                  v                    |
@@ -43,8 +43,8 @@
 |  +---------------+-------------------------------+-----------------+  |
 |                  |                               |                    |
 |  +---------------v------------+    +-------------v-----------------+  |
-|  | PostgreSQL + PostGIS       |    | External Infrastructure       |  |
-|  | (Drizzle ORM + Typed SQL)  |    | - Valhalla (OSM + Elevation)  |  |
+|  | Supabase PostgreSQL 17     |    | External Infrastructure       |  |
+|  | (Spring Data JPA + Flyway) |    | - Valhalla (OSM + Elevation)  |  |
 |  | - Stations & Freshness     |    | - Public / Partner CPO Feeds  |  |
 |  | - Vehicles & Trips         |    | - Tile Provider / LLM APIs    |  |
 |  | - Swap Networks (Module)   |    |                               |  |
