@@ -16,6 +16,7 @@ import com.evora.backend.repository.ChargingConnectorRepository;
 import com.evora.backend.repository.ChargingSessionRepository;
 import com.evora.backend.repository.ChargingStationRepository;
 import com.evora.backend.repository.JourneyRepository;
+import com.evora.backend.repository.UserSyncStateRepository;
 import com.evora.backend.repository.VehicleRepository;
 import com.evora.backend.security.AuthenticatedUser;
 import java.time.Instant;
@@ -54,14 +55,17 @@ public class ChargingSessionService {
     private final JourneyRepository journeys;
     private final ChargingStationRepository stations;
     private final ChargingConnectorRepository connectors;
+    private final UserSyncStateRepository syncStates;
 
     public ChargingSessionService(ChargingSessionRepository sessions, VehicleRepository vehicles,
-            JourneyRepository journeys, ChargingStationRepository stations, ChargingConnectorRepository connectors) {
+            JourneyRepository journeys, ChargingStationRepository stations, ChargingConnectorRepository connectors,
+            UserSyncStateRepository syncStates) {
         this.sessions = sessions;
         this.vehicles = vehicles;
         this.journeys = journeys;
         this.stations = stations;
         this.connectors = connectors;
+        this.syncStates = syncStates;
     }
 
     /**
@@ -84,6 +88,7 @@ public class ChargingSessionService {
 
     @Transactional
     public ChargingSessionResponse create(AuthenticatedUser user, CreateChargingSessionRequest request) {
+        syncStates.lockForUpdate(user.id());
         ChargingSession session = new ChargingSession(request.id() != null ? request.id() : UUID.randomUUID());
         session.setUserId(user.id());
         session.setVehicleId(ownedVehicle(user, request.vehicleId()));
@@ -113,6 +118,7 @@ public class ChargingSessionService {
 
     @Transactional
     public ChargingSessionResponse update(AuthenticatedUser user, UUID sessionId, UpdateChargingSessionRequest request) {
+        syncStates.lockForUpdate(user.id());
         ChargingSession session = owned(user, sessionId);
         if (request.vehicleId() != null) {
             session.setVehicleId(ownedVehicle(user, request.vehicleId()));
@@ -166,6 +172,7 @@ public class ChargingSessionService {
     /** Soft delete: the row becomes a tombstone so offline clients can learn about the deletion. */
     @Transactional
     public void delete(AuthenticatedUser user, UUID sessionId) {
+        syncStates.lockForUpdate(user.id());
         ChargingSession session = owned(user, sessionId);
         session.setDeletedAt(now());
         session.setSyncVersion(session.getSyncVersion() + 1);

@@ -72,6 +72,10 @@ class AccountDeletionApiIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(jsonPath("$.deletedAt").isNotEmpty());
 
         assertThat(userRows(user)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM evora.user_sync_state WHERE user_id = ?", Long.class, user))
+                .isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM evora.sync_change_log WHERE user_id = ?", Long.class, user))
+                .isZero();
         assertThat(userRows(other)).isEqualTo(7);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM evora.deleted_accounts WHERE subject_id = ?", Long.class, user))
                 .isEqualTo(1);

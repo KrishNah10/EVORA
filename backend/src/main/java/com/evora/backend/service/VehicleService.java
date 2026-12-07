@@ -7,6 +7,7 @@ import com.evora.backend.entity.Vehicle;
 import com.evora.backend.entity.enums.TelemetryCapability;
 import com.evora.backend.exception.InvalidRequestException;
 import com.evora.backend.exception.ResourceNotFoundException;
+import com.evora.backend.repository.UserSyncStateRepository;
 import com.evora.backend.repository.VehicleBatterySpecRepository;
 import com.evora.backend.repository.VehicleRepository;
 import com.evora.backend.security.AuthenticatedUser;
@@ -35,11 +36,17 @@ public class VehicleService {
     private final VehicleRepository vehicles;
     private final VehicleBatterySpecRepository specs;
     private final UserProfileService profiles;
+    private final UserSyncStateRepository syncStates;
 
-    public VehicleService(VehicleRepository vehicles, VehicleBatterySpecRepository specs, UserProfileService profiles) {
+    public VehicleService(
+            VehicleRepository vehicles,
+            VehicleBatterySpecRepository specs,
+            UserProfileService profiles,
+            UserSyncStateRepository syncStates) {
         this.vehicles = vehicles;
         this.specs = specs;
         this.profiles = profiles;
+        this.syncStates = syncStates;
     }
 
     @Transactional(readOnly = true)
@@ -57,6 +64,7 @@ public class VehicleService {
     @Transactional
     public VehicleResponse create(AuthenticatedUser user, CreateVehicleRequest request) {
         profiles.ensureProfile(user);
+        syncStates.lockForUpdate(user.id());
         requireSpec(request.batterySpecId());
 
         Vehicle vehicle = new Vehicle(request.id() != null ? request.id() : UUID.randomUUID());
@@ -87,6 +95,7 @@ public class VehicleService {
 
     @Transactional
     public VehicleResponse update(AuthenticatedUser user, UUID vehicleId, UpdateVehicleRequest request) {
+        syncStates.lockForUpdate(user.id());
         Vehicle vehicle = owned(user, vehicleId);
         if (request.batterySpecId() != null) {
             requireSpec(request.batterySpecId());
@@ -134,6 +143,7 @@ public class VehicleService {
     /** Soft delete: the row becomes a tombstone so offline clients can learn about the deletion. */
     @Transactional
     public void delete(AuthenticatedUser user, UUID vehicleId) {
+        syncStates.lockForUpdate(user.id());
         Vehicle vehicle = owned(user, vehicleId);
         vehicle.setDeletedAt(Instant.now().truncatedTo(ChronoUnit.MICROS));
         vehicle.setDefaultVehicle(false);

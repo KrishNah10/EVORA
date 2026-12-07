@@ -21,6 +21,7 @@ import com.evora.backend.exception.InvalidRequestException;
 import com.evora.backend.exception.ResourceNotFoundException;
 import com.evora.backend.repository.JourneyRepository;
 import com.evora.backend.repository.JourneyRouteRepository;
+import com.evora.backend.repository.UserSyncStateRepository;
 import com.evora.backend.repository.VehicleRepository;
 import com.evora.backend.security.AuthenticatedUser;
 import java.time.Instant;
@@ -62,11 +63,17 @@ public class JourneyService {
     private final JourneyRepository journeys;
     private final JourneyRouteRepository routes;
     private final VehicleRepository vehicles;
+    private final UserSyncStateRepository syncStates;
 
-    public JourneyService(JourneyRepository journeys, JourneyRouteRepository routes, VehicleRepository vehicles) {
+    public JourneyService(
+            JourneyRepository journeys,
+            JourneyRouteRepository routes,
+            VehicleRepository vehicles,
+            UserSyncStateRepository syncStates) {
         this.journeys = journeys;
         this.routes = routes;
         this.vehicles = vehicles;
+        this.syncStates = syncStates;
     }
 
     @Transactional(readOnly = true)
@@ -83,6 +90,7 @@ public class JourneyService {
 
     @Transactional
     public JourneyResponse create(AuthenticatedUser user, CreateJourneyRequest request) {
+        syncStates.lockForUpdate(user.id());
         Vehicle vehicle = ownedVehicle(user, request.vehicleId());
         Journey journey = new Journey(request.id() != null ? request.id() : UUID.randomUUID());
         journey.setUserId(user.id());
@@ -106,6 +114,7 @@ public class JourneyService {
 
     @Transactional
     public JourneyResponse update(AuthenticatedUser user, UUID journeyId, UpdateJourneyRequest request) {
+        syncStates.lockForUpdate(user.id());
         Journey journey = owned(user, journeyId);
         if (request.title() != null) {
             journey.setTitle(blankToNull(request.title()));
@@ -135,6 +144,7 @@ public class JourneyService {
     /** Soft delete: the row becomes a tombstone so offline clients can learn about the deletion. */
     @Transactional
     public void delete(AuthenticatedUser user, UUID journeyId) {
+        syncStates.lockForUpdate(user.id());
         Journey journey = owned(user, journeyId);
         journey.setDeletedAt(now());
         journey.setSyncVersion(journey.getSyncVersion() + 1);
@@ -157,6 +167,7 @@ public class JourneyService {
 
     @Transactional
     public JourneyRouteResponse createRoute(AuthenticatedUser user, UUID journeyId, CreateJourneyRouteRequest request) {
+        syncStates.lockForUpdate(user.id());
         Journey journey = owned(user, journeyId);
         requireOpen(journey);
         JourneyRoute route = new JourneyRoute(request.id() != null ? request.id() : UUID.randomUUID());
@@ -183,6 +194,7 @@ public class JourneyService {
 
     @Transactional
     public JourneyRouteResponse selectRoute(AuthenticatedUser user, UUID journeyId, UUID routeId) {
+        syncStates.lockForUpdate(user.id());
         Journey journey = owned(user, journeyId);
         requireOpen(journey);
         JourneyRoute route = routes.findOwnedById(user.id(), journeyId, routeId)

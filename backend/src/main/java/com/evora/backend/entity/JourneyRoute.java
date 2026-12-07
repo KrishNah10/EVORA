@@ -183,4 +183,15 @@ public class JourneyRoute extends SyncableEntity {
     public boolean isDeleted() {
         return deletedAt != null;
     }
+
+    @Column(name = "create_payload_hash", updatable = false, length = 64)
+    private String createPayloadHash;
+
+    public String getCreatePayloadHash() {
+        return createPayloadHash;
+    }
+
+    public void setCreatePayloadHash(String createPayloadHash) {
+        this.createPayloadHash = createPayloadHash;
+    }
 }

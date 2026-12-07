@@ -16,6 +16,7 @@ import com.evora.backend.exception.ResourceNotFoundException;
 import com.evora.backend.repository.BatteryConsumptionRecordRepository;
 import com.evora.backend.repository.JourneyRepository;
 import com.evora.backend.repository.JourneyRouteRepository;
+import com.evora.backend.repository.UserSyncStateRepository;
 import com.evora.backend.repository.VehicleRepository;
 import com.evora.backend.security.AuthenticatedUser;
 import java.time.Duration;
@@ -54,18 +55,21 @@ public class BatteryRecordService {
     private final VehicleRepository vehicles;
     private final JourneyRepository journeys;
     private final JourneyRouteRepository routes;
+    private final UserSyncStateRepository syncStates;
 
     public BatteryRecordService(BatteryConsumptionRecordRepository records, VehicleRepository vehicles,
-            JourneyRepository journeys, JourneyRouteRepository routes) {
+            JourneyRepository journeys, JourneyRouteRepository routes, UserSyncStateRepository syncStates) {
         this.records = records;
         this.vehicles = vehicles;
         this.journeys = journeys;
         this.routes = routes;
+        this.syncStates = syncStates;
     }
 
     /** Stores the batch atomically; returns every reading of the batch, in request order. */
     @Transactional
     public BatteryRecordBatchResponse create(AuthenticatedUser user, CreateBatteryRecordsRequest request) {
+        syncStates.lockForUpdate(user.id());
         List<BatteryRecordInput> inputs = request.records();
         Set<UUID> ids = new HashSet<>();
         for (int i = 0; i < inputs.size(); i++) {
