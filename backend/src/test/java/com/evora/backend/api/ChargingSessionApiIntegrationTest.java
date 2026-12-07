@@ -79,17 +79,30 @@ class ChargingSessionApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void clientGeneratedIdIsKeptAndReuseConflicts() throws Exception {
+    void clientGeneratedIdReplaysIdenticalPayloadConflictsOnMismatchOrOtherUserAndGoes410WhenDeleted()
+            throws Exception {
         UUID clientId = UUID.randomUUID();
         String body = body(vehicleId, ", \"id\": \"" + clientId + "\"");
         create(ownerToken, body)
                 .andExpect(status().isCreated())
                 .andExpect(header().string(HttpHeaders.LOCATION, SESSIONS + "/" + clientId));
-        create(ownerToken, body).andExpect(status().isConflict());
+        create(ownerToken, body)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replay", "true"))
+                .andExpect(jsonPath("$.id").value(clientId.toString()));
+        create(ownerToken, body(vehicleId, ", \"id\": \"" + clientId + "\", \"adHocLocationName\": \"Changed\""))
+                .andExpect(status().isConflict());
         // Reusing someone else's id conflicts too, without revealing or touching their session.
         String otherToken = bearer(newUser());
         create(otherToken, body(createVehicle(otherToken), ", \"id\": \"" + clientId + "\""))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The request conflicts with existing data."));
+
+        mvc.perform(delete(SESSIONS + "/" + clientId).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isNoContent());
+        create(ownerToken, body)
+                .andExpect(status().isGone());
     }
 
     @Test
@@ -108,14 +121,16 @@ class ChargingSessionApiIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(jsonPath("$.errors[0].message").value("does not reference one of your journeys"));
 
         String deletedJourney = createJourney(ownerToken, vehicleId);
-        mvc.perform(delete("/api/v1/journeys/" + deletedJourney).header(HttpHeaders.AUTHORIZATION, ownerToken))
+        mvc.perform(delete("/api/v1/journeys/" + deletedJourney).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(status().isNoContent());
         create(ownerToken, body(vehicleId, ", \"journeyId\": \"" + deletedJourney + "\""))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("journeyId"));
 
         String id = sessionId(create(ownerToken, body(vehicleId, "")));
-        mvc.perform(patchJson(SESSIONS + "/" + id, ownerToken, "{\"vehicleId\": \"" + othersVehicle + "\"}"))
+        mvc.perform(patchJson(SESSIONS + "/" + id, ownerToken,
+                        "{\"expectedSyncVersion\": 1, \"vehicleId\": \"" + othersVehicle + "\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("vehicleId"));
     }
@@ -137,15 +152,18 @@ class ChargingSessionApiIntegrationTest extends AbstractApiIntegrationTest {
                 .formatted(station.getId(), ccs.getId()))));
         String url = SESSIONS + "/" + id;
 
-        mvc.perform(patchJson(url, ownerToken, "{\"connectorId\": \"" + type2.getId() + "\"}"))
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 1, \"connectorId\": \"" + type2.getId() + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stationId").value(station.getId().toString()))
                 .andExpect(jsonPath("$.connectorId").value(type2.getId().toString()));
-        mvc.perform(patchJson(url, ownerToken, "{\"connectorId\": \"" + elsewhere.getId() + "\"}"))
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 2, \"connectorId\": \"" + elsewhere.getId() + "\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("connectorId"));
         // A new station without a connector drops the old station's connector.
-        mvc.perform(patchJson(url, ownerToken, "{\"stationId\": \"" + other.getId() + "\"}"))
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 2, \"stationId\": \"" + other.getId() + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stationId").value(other.getId().toString()))
                 .andExpect(jsonPath("$.connectorId").value(nullValue()));
@@ -163,7 +181,8 @@ class ChargingSessionApiIntegrationTest extends AbstractApiIntegrationTest {
                         .formatted(firstJourney, station.getId(), connector.getId()))));
 
         // Unrelated edits keep every link and advance the sync metadata.
-        mvc.perform(patchJson(url, ownerToken, "{\"peakPowerKw\": 47.5, \"clientUpdatedAt\": \"%s\"}"
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 1, \"peakPowerKw\": 47.5, \"clientUpdatedAt\": \"%s\"}"
                         .formatted(editedOffline)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.journeyId").value(firstJourney))
@@ -172,11 +191,13 @@ class ChargingSessionApiIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(jsonPath("$.clientUpdatedAt").value(editedOffline.toString()))
                 .andExpect(jsonPath("$.syncVersion").value(2));
         // An explicit null is "unchanged", not "remove".
-        mvc.perform(patchJson(url, ownerToken, "{\"journeyId\": null, \"stationId\": null, \"connectorId\": null}"))
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 2, \"journeyId\": null, \"stationId\": null, \"connectorId\": null}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.journeyId").value(firstJourney))
                 .andExpect(jsonPath("$.connectorId").value(connector.getId().toString()));
-        mvc.perform(patchJson(url, ownerToken, "{\"journeyId\": \"" + secondJourney + "\"}"))
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 3, \"journeyId\": \"" + secondJourney + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.journeyId").value(secondJourney))
                 .andExpect(jsonPath("$.stationId").value(station.getId().toString()))
@@ -194,9 +215,11 @@ class ChargingSessionApiIntegrationTest extends AbstractApiIntegrationTest {
 
         mvc.perform(get(SESSIONS + "/" + id).header(HttpHeaders.AUTHORIZATION, otherToken))
                 .andExpect(status().isNotFound());
-        mvc.perform(patchJson(SESSIONS + "/" + id, otherToken, "{\"totalCostInr\": 1}"))
+        mvc.perform(patchJson(SESSIONS + "/" + id, otherToken,
+                        "{\"expectedSyncVersion\": 1, \"totalCostInr\": 1}"))
                 .andExpect(status().isNotFound());
-        mvc.perform(delete(SESSIONS + "/" + id).header(HttpHeaders.AUTHORIZATION, otherToken))
+        mvc.perform(delete(SESSIONS + "/" + id).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, otherToken))
                 .andExpect(status().isNotFound());
         mvc.perform(get(SESSIONS).header(HttpHeaders.AUTHORIZATION, otherToken))
                 .andExpect(jsonPath("$", hasSize(0)));
@@ -206,38 +229,48 @@ class ChargingSessionApiIntegrationTest extends AbstractApiIntegrationTest {
     void statusMovesOnlyThroughAllowedTransitionsAndRecordsTimes() throws Exception {
         String url = SESSIONS + "/" + sessionId(create(ownerToken, body(vehicleId, "")));
 
-        mvc.perform(patchJson(url, ownerToken, "{\"sessionStatus\": \"COMPLETED\"}"))
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 1, \"sessionStatus\": \"COMPLETED\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].message").value("cannot change from PLANNED to COMPLETED"));
-        mvc.perform(patchJson(url, ownerToken, "{\"sessionStatus\": \"IN_PROGRESS\", \"startSocPct\": 18.5}"))
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 1, \"sessionStatus\": \"IN_PROGRESS\", \"startSocPct\": 18.5}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sessionStatus").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.startedAt").value(notNullValue()))
                 .andExpect(jsonPath("$.endedAt").value(nullValue()))
                 .andExpect(jsonPath("$.syncVersion").value(2));
-        mvc.perform(patchJson(url, ownerToken, "{\"sessionStatus\": \"COMPLETED\", \"endSocPct\": 80,"
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 2, \"sessionStatus\": \"COMPLETED\", \"endSocPct\": 80,"
                         + " \"energyDeliveredKwh\": 24.375, \"peakPowerKw\": 58.4}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sessionStatus").value("COMPLETED"))
                 .andExpect(jsonPath("$.endedAt").value(notNullValue()))
                 .andExpect(jsonPath("$.energyDeliveredKwh").value(24.375))
                 .andExpect(jsonPath("$.syncVersion").value(3));
-        mvc.perform(patchJson(url, ownerToken, "{\"sessionStatus\": \"IN_PROGRESS\"}"))
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 3, \"sessionStatus\": \"IN_PROGRESS\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].message").value("cannot change from COMPLETED to IN_PROGRESS"));
         // The receipt arrives after the session: measurements stay correctable.
-        mvc.perform(patchJson(url, ownerToken, "{\"totalCostInr\": 512.40, \"dataSource\": \"CPO_RECEIPT\"}"))
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 3, \"totalCostInr\": 512.40, \"dataSource\": \"CPO_RECEIPT\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalCostInr").value(512.4))
                 .andExpect(jsonPath("$.dataSource").value("CPO_RECEIPT"))
                 .andExpect(jsonPath("$.startSocPct").value(18.5))
                 .andExpect(jsonPath("$.syncVersion").value(4));
+        // Stale OCC conflict returns current server record
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 2, \"totalCostInr\": 999.00}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resourceType").value("CHARGING_SESSION"))
+                .andExpect(jsonPath("$.currentSyncVersion").value(4))
+                .andExpect(jsonPath("$.record.totalCostInr").value(512.4));
     }
 
     @Test
     void plannedSessionThatNeverStartedEndsWithoutTimes() throws Exception {
         String url = SESSIONS + "/" + sessionId(create(ownerToken, body(vehicleId, "")));
-        mvc.perform(patchJson(url, ownerToken, "{\"sessionStatus\": \"FAILED\"}"))
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 1, \"sessionStatus\": \"FAILED\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sessionStatus").value("FAILED"))
                 .andExpect(jsonPath("$.startedAt").value(nullValue()))
@@ -262,7 +295,7 @@ class ChargingSessionApiIntegrationTest extends AbstractApiIntegrationTest {
         expectFieldError(body(vehicleId, ", \"startedAt\": \"%s\"".formatted(Instant.now().plus(1, ChronoUnit.DAYS))),
                 "startedAt");
         mvc.perform(patchJson(SESSIONS + "/" + id, ownerToken,
-                        "{\"endedAt\": \"%s\"}".formatted(started.minus(1, ChronoUnit.MINUTES))))
+                        "{\"expectedSyncVersion\": 1, \"endedAt\": \"%s\"}".formatted(started.minus(1, ChronoUnit.MINUTES))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("endedAt"));
         mvc.perform(get(SESSIONS + "/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken))
@@ -313,12 +346,17 @@ class ChargingSessionApiIntegrationTest extends AbstractApiIntegrationTest {
     void deleteLeavesATombstoneThatIsNoLongerVisible() throws Exception {
         String id = sessionId(create(ownerToken, body(vehicleId, "")));
         mvc.perform(delete(SESSIONS + "/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("expectedSyncVersion"));
+        mvc.perform(delete(SESSIONS + "/" + id).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(status().isNoContent());
         mvc.perform(get(SESSIONS + "/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(status().isNotFound());
         mvc.perform(get(SESSIONS).header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(jsonPath("$", hasSize(0)));
-        mvc.perform(delete(SESSIONS + "/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken))
+        mvc.perform(delete(SESSIONS + "/" + id).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(status().isNotFound());
         assertThat(DATABASE.jdbc().queryForObject(
                 "SELECT deleted_at IS NOT NULL AND sync_version = 2 FROM evora.charging_sessions WHERE id = ?::uuid",

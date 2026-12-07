@@ -1,9 +1,12 @@
 package com.evora.backend.service;
 
 import static com.evora.backend.service.RequestValues.blankToNull;
+import static com.evora.backend.service.RequestValues.checkSyncVersion;
 import static com.evora.backend.service.RequestValues.coordinate;
 import static com.evora.backend.service.RequestValues.now;
 import static com.evora.backend.service.RequestValues.observed;
+import static com.evora.backend.service.RequestValues.requireExpectedSyncVersion;
+import static com.evora.backend.service.RequestValues.resolveIdempotentReplay;
 
 import com.evora.backend.config.DatabaseBacked;
 import com.evora.backend.dto.journey.CreateJourneyRequest;
@@ -17,6 +20,7 @@ import com.evora.backend.entity.Vehicle;
 import com.evora.backend.entity.enums.ConfidenceLevel;
 import com.evora.backend.entity.enums.JourneyStatus;
 import com.evora.backend.entity.enums.SocSource;
+import com.evora.backend.exception.IdempotencyConflictException;
 import com.evora.backend.exception.InvalidRequestException;
 import com.evora.backend.exception.ResourceNotFoundException;
 import com.evora.backend.repository.JourneyRepository;
@@ -28,6 +32,7 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -89,10 +94,25 @@ public class JourneyService {
     }
 
     @Transactional
-    public JourneyResponse create(AuthenticatedUser user, CreateJourneyRequest request) {
+    public IdempotentResult<JourneyResponse> create(AuthenticatedUser user, CreateJourneyRequest request) {
         syncStates.lockForUpdate(user.id());
+        UUID id = request.id() != null ? request.id() : UUID.randomUUID();
+        String payloadHash = IdempotencyHashing.forJourney(id, request);
+        if (request.id() != null) {
+            syncStates.lockCreateId(id);
+            Optional<IdempotentResult<JourneyResponse>> replay = resolveIdempotentReplay(
+                    journeys.findByIdAndUserId(id, user.id()),
+                    Journey::isDeleted,
+                    Journey::getCreatePayloadHash,
+                    payloadHash,
+                    () -> journeys.existsById(id),
+                    JourneyResponse::from);
+            if (replay.isPresent()) {
+                return replay.get();
+            }
+        }
         Vehicle vehicle = ownedVehicle(user, request.vehicleId());
-        Journey journey = new Journey(request.id() != null ? request.id() : UUID.randomUUID());
+        Journey journey = new Journey(id);
         journey.setUserId(user.id());
         journey.setVehicleId(vehicle.getId());
         journey.setTitle(blankToNull(request.title()));
@@ -109,13 +129,16 @@ public class JourneyService {
         journey.setPlannedDepartureAt(request.plannedDepartureAt());
         journey.setOfflineCreated(Boolean.TRUE.equals(request.offlineCreated()));
         journey.setClientUpdatedAt(request.clientUpdatedAt());
-        return JourneyResponse.from(journeys.saveAndFlush(journey));
+        journey.setCreatePayloadHash(payloadHash);
+        return IdempotentResult.created(JourneyResponse.from(journeys.saveAndFlush(journey)));
     }
 
     @Transactional
     public JourneyResponse update(AuthenticatedUser user, UUID journeyId, UpdateJourneyRequest request) {
+        long expectedVersion = requireExpectedSyncVersion(request.expectedSyncVersion());
         syncStates.lockForUpdate(user.id());
         Journey journey = owned(user, journeyId);
+        checkSyncVersion("JOURNEY", expectedVersion, journey.getSyncVersion(), () -> JourneyResponse.from(journey));
         if (request.title() != null) {
             journey.setTitle(blankToNull(request.title()));
         }
@@ -143,9 +166,11 @@ public class JourneyService {
 
     /** Soft delete: the row becomes a tombstone so offline clients can learn about the deletion. */
     @Transactional
-    public void delete(AuthenticatedUser user, UUID journeyId) {
+    public void delete(AuthenticatedUser user, UUID journeyId, Long expectedSyncVersion) {
+        long expectedVersion = requireExpectedSyncVersion(expectedSyncVersion);
         syncStates.lockForUpdate(user.id());
         Journey journey = owned(user, journeyId);
+        checkSyncVersion("JOURNEY", expectedVersion, journey.getSyncVersion(), () -> JourneyResponse.from(journey));
         journey.setDeletedAt(now());
         journey.setSyncVersion(journey.getSyncVersion() + 1);
         journeys.saveAndFlush(journey);
@@ -166,11 +191,31 @@ public class JourneyService {
     }
 
     @Transactional
-    public JourneyRouteResponse createRoute(AuthenticatedUser user, UUID journeyId, CreateJourneyRouteRequest request) {
+    public IdempotentResult<JourneyRouteResponse> createRoute(
+            AuthenticatedUser user, UUID journeyId, CreateJourneyRouteRequest request) {
         syncStates.lockForUpdate(user.id());
         Journey journey = owned(user, journeyId);
+        UUID id = request.id() != null ? request.id() : UUID.randomUUID();
+        String payloadHash = IdempotencyHashing.forJourneyRoute(id, journeyId, request);
+        if (request.id() != null) {
+            syncStates.lockCreateId(id);
+            Optional<JourneyRoute> ownedExisting = routes.findOwnedAnyStateById(user.id(), id);
+            if (ownedExisting.isPresent() && !ownedExisting.get().getJourneyId().equals(journeyId)) {
+                throw new IdempotencyConflictException();
+            }
+            Optional<IdempotentResult<JourneyRouteResponse>> replay = resolveIdempotentReplay(
+                    ownedExisting,
+                    JourneyRoute::isDeleted,
+                    JourneyRoute::getCreatePayloadHash,
+                    payloadHash,
+                    () -> routes.existsById(id),
+                    JourneyRouteResponse::from);
+            if (replay.isPresent()) {
+                return replay.get();
+            }
+        }
         requireOpen(journey);
-        JourneyRoute route = new JourneyRoute(request.id() != null ? request.id() : UUID.randomUUID());
+        JourneyRoute route = new JourneyRoute(id);
         route.setJourneyId(journey.getId());
         route.setRouteVersion(routes.findMaxOwnedRouteVersion(user.id(), journey.getId()) + 1);
         route.setRouteSource(request.routeSource());
@@ -183,13 +228,14 @@ public class JourneyService {
         route.setWaypointsSummaryJson(waypointsJson(request.waypointsSummary()));
         route.setConfidenceLevel(request.confidenceLevel() != null ? request.confidenceLevel() : ConfidenceLevel.MEDIUM);
         route.setClientUpdatedAt(request.clientUpdatedAt());
+        route.setCreatePayloadHash(payloadHash);
 
         boolean hasSelected = routes.findSelectedOwnedByJourney(user.id(), journey.getId()).isPresent();
         if (Boolean.TRUE.equals(request.selected()) || !hasSelected) {
             clearSelected(user, journey.getId());
             route.setSelected(true);
         }
-        return JourneyRouteResponse.from(routes.saveAndFlush(route));
+        return IdempotentResult.created(JourneyRouteResponse.from(routes.saveAndFlush(route)));
     }
 
     @Transactional

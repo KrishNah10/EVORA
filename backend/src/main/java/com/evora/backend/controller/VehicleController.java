@@ -4,6 +4,7 @@ import com.evora.backend.dto.vehicle.CreateVehicleRequest;
 import com.evora.backend.dto.vehicle.UpdateVehicleRequest;
 import com.evora.backend.dto.vehicle.VehicleResponse;
 import com.evora.backend.security.AuthenticatedUser;
+import com.evora.backend.service.IdempotentResult;
 import com.evora.backend.service.VehicleService;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Vehicles owned by the authenticated caller. */
@@ -47,8 +49,11 @@ public class VehicleController {
     @PostMapping
     public ResponseEntity<VehicleResponse> create(
             @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateVehicleRequest request) {
-        VehicleResponse created = vehicles.create(AuthenticatedUser.from(jwt), request);
-        return ResponseEntity.created(URI.create("/api/v1/vehicles/" + created.id())).body(created);
+        IdempotentResult<VehicleResponse> result = vehicles.create(AuthenticatedUser.from(jwt), request);
+        if (result.replay()) {
+            return ResponseEntity.ok().header("Idempotent-Replay", "true").body(result.body());
+        }
+        return ResponseEntity.created(URI.create("/api/v1/vehicles/" + result.body().id())).body(result.body());
     }
 
     @PatchMapping("/{vehicleId}")
@@ -58,8 +63,9 @@ public class VehicleController {
     }
 
     @DeleteMapping("/{vehicleId}")
-    public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID vehicleId) {
-        vehicles.delete(AuthenticatedUser.from(jwt), vehicleId);
+    public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID vehicleId,
+            @RequestParam(name = "expectedSyncVersion", required = false) Long expectedSyncVersion) {
+        vehicles.delete(AuthenticatedUser.from(jwt), vehicleId, expectedSyncVersion);
         return ResponseEntity.noContent().build();
     }
 }

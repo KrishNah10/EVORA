@@ -13,6 +13,10 @@ public interface ChargingSessionRepository extends Repository<ChargingSession, U
 
     Optional<ChargingSession> findByIdAndUserIdAndDeletedAtIsNull(UUID id, UUID userId);
 
+    Optional<ChargingSession> findByIdAndUserId(UUID id, UUID userId);
+
+    boolean existsById(UUID id);
+
     List<ChargingSession> findAllByUserIdAndDeletedAtIsNullOrderByStartedAtDesc(UUID userId);
 
     /** Most recent first; sessions not started yet (no {@code startedAt}) come first, newest created first. */

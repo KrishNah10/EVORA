@@ -14,6 +14,10 @@ public interface VehicleRepository extends Repository<Vehicle, UUID> {
 
     Optional<Vehicle> findByIdAndUserIdAndDeletedAtIsNull(UUID id, UUID userId);
 
+    Optional<Vehicle> findByIdAndUserId(UUID id, UUID userId);
+
+    boolean existsById(UUID id);
+
     List<Vehicle> findAllByUserIdAndDeletedAtIsNullOrderByCreatedAtAsc(UUID userId);
 
     Optional<Vehicle> findByUserIdAndDefaultVehicleTrueAndDeletedAtIsNull(UUID userId);

@@ -1,8 +1,11 @@
 package com.evora.backend.service;
 
 import static com.evora.backend.service.RequestValues.blankToNull;
+import static com.evora.backend.service.RequestValues.checkSyncVersion;
 import static com.evora.backend.service.RequestValues.now;
 import static com.evora.backend.service.RequestValues.observed;
+import static com.evora.backend.service.RequestValues.requireExpectedSyncVersion;
+import static com.evora.backend.service.RequestValues.resolveIdempotentReplay;
 
 import com.evora.backend.config.DatabaseBacked;
 import com.evora.backend.dto.session.ChargingSessionResponse;
@@ -23,6 +26,7 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -87,9 +91,24 @@ public class ChargingSessionService {
     }
 
     @Transactional
-    public ChargingSessionResponse create(AuthenticatedUser user, CreateChargingSessionRequest request) {
+    public IdempotentResult<ChargingSessionResponse> create(AuthenticatedUser user, CreateChargingSessionRequest request) {
         syncStates.lockForUpdate(user.id());
-        ChargingSession session = new ChargingSession(request.id() != null ? request.id() : UUID.randomUUID());
+        UUID id = request.id() != null ? request.id() : UUID.randomUUID();
+        String payloadHash = IdempotencyHashing.forChargingSession(id, request);
+        if (request.id() != null) {
+            syncStates.lockCreateId(id);
+            Optional<IdempotentResult<ChargingSessionResponse>> replay = resolveIdempotentReplay(
+                    sessions.findByIdAndUserId(id, user.id()),
+                    ChargingSession::isDeleted,
+                    ChargingSession::getCreatePayloadHash,
+                    payloadHash,
+                    () -> sessions.existsById(id),
+                    ChargingSessionResponse::from);
+            if (replay.isPresent()) {
+                return replay.get();
+            }
+        }
+        ChargingSession session = new ChargingSession(id);
         session.setUserId(user.id());
         session.setVehicleId(ownedVehicle(user, request.vehicleId()));
         if (request.journeyId() != null) {
@@ -113,13 +132,17 @@ public class ChargingSessionService {
         }
         checkTimeOrder(session);
         session.setClientUpdatedAt(request.clientUpdatedAt());
-        return ChargingSessionResponse.from(sessions.saveAndFlush(session));
+        session.setCreatePayloadHash(payloadHash);
+        return IdempotentResult.created(ChargingSessionResponse.from(sessions.saveAndFlush(session)));
     }
 
     @Transactional
     public ChargingSessionResponse update(AuthenticatedUser user, UUID sessionId, UpdateChargingSessionRequest request) {
+        long expectedVersion = requireExpectedSyncVersion(request.expectedSyncVersion());
         syncStates.lockForUpdate(user.id());
         ChargingSession session = owned(user, sessionId);
+        checkSyncVersion(
+                "CHARGING_SESSION", expectedVersion, session.getSyncVersion(), () -> ChargingSessionResponse.from(session));
         if (request.vehicleId() != null) {
             session.setVehicleId(ownedVehicle(user, request.vehicleId()));
         }
@@ -171,9 +194,12 @@ public class ChargingSessionService {
 
     /** Soft delete: the row becomes a tombstone so offline clients can learn about the deletion. */
     @Transactional
-    public void delete(AuthenticatedUser user, UUID sessionId) {
+    public void delete(AuthenticatedUser user, UUID sessionId, Long expectedSyncVersion) {
+        long expectedVersion = requireExpectedSyncVersion(expectedSyncVersion);
         syncStates.lockForUpdate(user.id());
         ChargingSession session = owned(user, sessionId);
+        checkSyncVersion(
+                "CHARGING_SESSION", expectedVersion, session.getSyncVersion(), () -> ChargingSessionResponse.from(session));
         session.setDeletedAt(now());
         session.setSyncVersion(session.getSyncVersion() + 1);
         sessions.saveAndFlush(session);

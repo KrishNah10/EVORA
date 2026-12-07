@@ -13,6 +13,10 @@ public interface JourneyRepository extends Repository<Journey, UUID> {
 
     Optional<Journey> findByIdAndUserIdAndDeletedAtIsNull(UUID id, UUID userId);
 
+    Optional<Journey> findByIdAndUserId(UUID id, UUID userId);
+
+    boolean existsById(UUID id);
+
     List<Journey> findAllByUserIdAndDeletedAtIsNullOrderByUpdatedAtDesc(UUID userId);
 
     <S extends Journey> S save(S journey);

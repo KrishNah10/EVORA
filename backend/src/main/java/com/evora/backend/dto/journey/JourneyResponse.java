@@ -27,6 +27,7 @@ public record JourneyResponse(
         JourneyStatus journeyStatus,
         boolean offlineCreated,
         long syncVersion,
+        long changeSeq,
         Instant clientUpdatedAt,
         Instant createdAt,
         Instant updatedAt) {
@@ -51,6 +52,7 @@ public record JourneyResponse(
                 journey.getJourneyStatus(),
                 journey.isOfflineCreated(),
                 journey.getSyncVersion(),
+                journey.getChangeSeq(),
                 journey.getClientUpdatedAt(),
                 journey.getCreatedAt(),
                 journey.getUpdatedAt());

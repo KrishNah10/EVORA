@@ -1,6 +1,7 @@
 package com.evora.backend.exception;
 
 import com.evora.backend.config.RequestSizeLimitFilter.RequestBodyTooLargeException;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -50,6 +51,31 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail conflict(DataIntegrityViolationException ex) {
         LOG.debug("Request rejected by a database constraint", ex);
         return problem(HttpStatus.CONFLICT, "Conflict", "The request conflicts with existing data.");
+    }
+
+    @ExceptionHandler(IdempotencyConflictException.class)
+    ProblemDetail idempotencyConflict(IdempotencyConflictException ex) {
+        ProblemDetail body = problem(HttpStatus.CONFLICT, "Conflict", ex.getMessage());
+        body.setType(URI.create("https://evora.app/problems/idempotency-conflict"));
+        return body;
+    }
+
+    @ExceptionHandler(ResourceDeletedException.class)
+    ProblemDetail deleted(ResourceDeletedException ex) {
+        ProblemDetail body = problem(HttpStatus.GONE, "Resource deleted", ex.getMessage());
+        body.setType(URI.create("https://evora.app/problems/resource-deleted"));
+        return body;
+    }
+
+    @ExceptionHandler(SyncVersionConflictException.class)
+    ProblemDetail syncConflict(SyncVersionConflictException ex) {
+        ProblemDetail body = problem(HttpStatus.CONFLICT, "Sync version conflict", ex.getMessage());
+        body.setType(URI.create("https://evora.app/problems/sync-version-conflict"));
+        body.setProperty("resourceType", ex.getResourceType());
+        body.setProperty("expectedSyncVersion", ex.getExpectedSyncVersion());
+        body.setProperty("currentSyncVersion", ex.getCurrentSyncVersion());
+        body.setProperty("record", ex.getCurrentRecord());
+        return body;
     }
 
     @ExceptionHandler(Exception.class)

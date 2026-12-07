@@ -6,6 +6,7 @@ import com.evora.backend.dto.session.CreateChargingSessionRequest;
 import com.evora.backend.dto.session.UpdateChargingSessionRequest;
 import com.evora.backend.security.AuthenticatedUser;
 import com.evora.backend.service.ChargingSessionService;
+import com.evora.backend.service.IdempotentResult;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -49,8 +50,12 @@ public class ChargingSessionController {
     @PostMapping
     public ResponseEntity<ChargingSessionResponse> create(
             @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateChargingSessionRequest request) {
-        ChargingSessionResponse created = sessions.create(AuthenticatedUser.from(jwt), request);
-        return ResponseEntity.created(URI.create("/api/v1/charging-sessions/" + created.id())).body(created);
+        IdempotentResult<ChargingSessionResponse> result = sessions.create(AuthenticatedUser.from(jwt), request);
+        if (result.replay()) {
+            return ResponseEntity.ok().header("Idempotent-Replay", "true").body(result.body());
+        }
+        return ResponseEntity.created(URI.create("/api/v1/charging-sessions/" + result.body().id()))
+                .body(result.body());
     }
 
     @PatchMapping("/{sessionId}")
@@ -60,8 +65,9 @@ public class ChargingSessionController {
     }
 
     @DeleteMapping("/{sessionId}")
-    public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID sessionId) {
-        sessions.delete(AuthenticatedUser.from(jwt), sessionId);
+    public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID sessionId,
+            @RequestParam(name = "expectedSyncVersion", required = false) Long expectedSyncVersion) {
+        sessions.delete(AuthenticatedUser.from(jwt), sessionId, expectedSyncVersion);
         return ResponseEntity.noContent().build();
     }
 }

@@ -28,6 +28,7 @@ public record JourneyRouteResponse(
         ConfidenceLevel confidenceLevel,
         boolean selected,
         long syncVersion,
+        long changeSeq,
         Instant clientUpdatedAt,
         Instant createdAt,
         Instant updatedAt) {
@@ -48,6 +49,7 @@ public record JourneyRouteResponse(
                 route.getConfidenceLevel(),
                 route.isSelected(),
                 route.getSyncVersion(),
+                route.getChangeSeq(),
                 route.getClientUpdatedAt(),
                 route.getCreatedAt(),
                 route.getUpdatedAt());

@@ -51,8 +51,11 @@ public class UserProfileService {
 
     @Transactional
     public ProfileResponse update(AuthenticatedUser user, UpdateProfileRequest request) {
+        long expectedVersion = RequestValues.requireExpectedSyncVersion(request.expectedSyncVersion());
         UserProfile profile = ensureProfile(user);
         syncStates.lockForUpdate(user.id());
+        RequestValues.checkSyncVersion(
+                "USER_PROFILE", expectedVersion, profile.getSyncVersion(), () -> ProfileResponse.from(profile));
         if (request.displayName() != null) {
             profile.setDisplayName(request.displayName().strip());
         }

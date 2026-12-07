@@ -25,6 +25,7 @@ public record ChargingSessionResponse(
         BigDecimal peakPowerKw,
         BigDecimal totalCostInr,
         long syncVersion,
+        long changeSeq,
         Instant clientUpdatedAt,
         Instant createdAt,
         Instant updatedAt) {
@@ -47,6 +48,7 @@ public record ChargingSessionResponse(
                 session.getPeakPowerKw(),
                 session.getTotalCostInr(),
                 session.getSyncVersion(),
+                session.getChangeSeq(),
                 session.getClientUpdatedAt(),
                 session.getCreatedAt(),
                 session.getUpdatedAt());

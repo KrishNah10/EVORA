@@ -40,6 +40,15 @@ public interface JourneyRouteRepository extends Repository<JourneyRoute, UUID> {
     Optional<JourneyRoute> findOwnedById(
             @Param("userId") UUID userId, @Param("journeyId") UUID journeyId, @Param("routeId") UUID routeId);
 
+    @Query("""
+            select r from JourneyRoute r
+            where r.id = :routeId
+              and exists (select 1 from Journey j where j.id = r.journeyId and j.userId = :userId)
+            """)
+    Optional<JourneyRoute> findOwnedAnyStateById(@Param("userId") UUID userId, @Param("routeId") UUID routeId);
+
+    boolean existsById(UUID id);
+
     /**
      * Highest route version ever used by the caller's journey, soft-deleted routes included (the unique
      * constraint {@code (journey_id, route_version)} covers them too); 0 when there is none.

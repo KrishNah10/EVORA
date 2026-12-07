@@ -5,6 +5,8 @@ import com.evora.backend.entity.enums.VehicleStatus;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -16,6 +18,7 @@ import java.util.UUID;
  * {@code registrationNumber}, {@code vin} and {@code telemetryProvider}, an empty string clears the value.
  */
 public record UpdateVehicleRequest(
+        @NotNull @Min(1) Long expectedSyncVersion,
         UUID batterySpecId,
         @Size(min = 1, max = 80) @Pattern(regexp = ".*\\S.*", message = "must not be blank") String nickname,
         @Size(max = 20) String registrationNumber,

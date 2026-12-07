@@ -25,6 +25,7 @@ public record BatteryRecordResponse(
         BigDecimal ambientTempCelsius,
         BigDecimal latitude,
         BigDecimal longitude,
+        long changeSeq,
         Instant clientUpdatedAt,
         Instant createdAt) {
 
@@ -47,6 +48,7 @@ public record BatteryRecordResponse(
                 record.getAmbientTempCelsius(),
                 record.getLatitude(),
                 record.getLongitude(),
+                record.getChangeSeq(),
                 record.getClientUpdatedAt(),
                 record.getCreatedAt());
     }
