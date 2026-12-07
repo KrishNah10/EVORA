@@ -51,12 +51,15 @@ This roadmap enforces strict phase gating. Progress is tracked against verified 
 - **Owner actions (`PENDING OWNER`):** O1 merge the Phase 3 completion PR; O2 approve migrating the local `evora_dev` database to `V7` (backup verified); O3 stop the leftover `angry_newton` container and rotate the former Supabase database password. Exact steps in the handover.
 - **Deferred to Phase 6 / hosting (`NOT DECIDED`):** where PostgreSQL and Keycloak run in production (self-hosted or managed), TLS, backups and retention, a production Keycloak setup (not `start-dev`), API rate limiting at the gateway, separate migration and runtime database roles.
 
-## Phase 4: Offline-First Mobile Sync & SQLite Integration
+## Phase 4: Offline-First Mobile Sync & SQLite Integration (`BACKEND COMPLETE` on `feature/phase4-backend`; `FRONTEND BLOCKED` on missing `feature/frontend-foundation`)
 
-- Implement **SQLite** local persistence and offline sync queues in the **React Native Android** app (`frontend/`).
-- Connect `frontend/` screens to versioned Spring Boot `/api/v1` endpoints with Keycloak sign-in (OIDC authorization code + PKCE) and conflict-safe offline journey recovery.
-- Build the vehicle set-up screen on the catalogue (`make` → `model` → variant) and the two-step account-deletion screen.
-- Status: `NOT STARTED`. The handover for this phase is section 20 of [`PHASE_3_HANDOVER.md`](PHASE_3_HANDOVER.md).
+- **Backend Sync, Security & Contract Stages (`COMPLETED` on `feature/phase4-backend`, not merged to `main` or applied to local `evora_dev`):**
+  - Split Spring Security chains (`@Order(1)` anonymous public `GET` ignoring `Authorization` header vs `@Order(2)` JWT), added `PublicCatalogRateLimitFilter` (`60 req/min`, burst `20`, `429` + `Retry-After`), distinct `Cache-Control` policies (`300` s battery specs, `60` s stations), OpenAPI per-route `security: []`, DTO `@Schema` nullability, and Keycloak redirect alignment (`evora://oauth/callback` + dev-only `exp://*`).
+  - Added Flyway `V8` per-user locked `user_sync_state` (`change_seq` across all 6 user-owned tables, durable `sync_change_log` tombstones), canonical payload-hash idempotency (`200 Idempotent-Replay: true` / `409` / `410`), required `expectedSyncVersion` optimistic concurrency (`400` / `409` with server `record`), Waypoint Schema `v1` validation, reserve SoC non-mutating warning (`targetBelowReserveWarning`), and `GET /api/v1/sync/changes?cursor=&limit=`.
+  - Documented Phase 4 contract ([`PHASE_4_ARCHITECTURE_CONTRACT.md`](PHASE_4_ARCHITECTURE_CONTRACT.md)), SQLite encryption boundary ([`SQLITE_ENCRYPTION_RESEARCH.md`](SQLITE_ENCRYPTION_RESEARCH.md)), and backend handover ([`PHASE_4_HANDOVER.md`](PHASE_4_HANDOVER.md)). Verified via `.\mvnw.cmd -B clean verify` (Testcontainers PostgreSQL 17).
+- **Frontend Mobile App, SQLite Offline Store, Sync Engine & Device Builds (`BLOCKED`):**
+  - Exhaustive audit confirmed `feature/frontend-foundation` (`zustand`, `uiStore.ts`, `@tanstack/react-query`, updated `app.json`) is absent from `main`, `origin`, and all local repositories.
+  - Per strict workspace preservation rules, mobile implementation and Android/iOS build/device verification remain blocked until `feature/frontend-foundation` is supplied.
 
 ## Phase 5: Battery Intelligence, Telemetry & Agentic Recommendations
 

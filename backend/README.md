@@ -182,7 +182,7 @@ When no profile is specified, `spring.profiles.default: local` excludes DataSour
 ## Flyway Database Migrations
 
 - Migration scripts live in `src/main/resources/db/migration/` using Flyway naming (`V<version>__<description>.sql`).
-- Current migrations: `V1` (schema `evora`), `V2` (user profiles, battery specs, vehicles), `V3` (charging stations, connectors), `V4` (journeys, routes, charging sessions), `V5` (battery consumption records), `V6` (battery-spec provenance columns and `vehicle_battery_spec_sources`, the `deleted_accounts` tombstone table, VIN unique per owner instead of globally), `V7` (data only: the verified Tata Motors / Mahindra catalogue, 30 specs with 68 sources; see `docs/catalog/` in the repository root).
+- Current migrations: `V1` (schema `evora`), `V2` (user profiles, battery specs, vehicles), `V3` (charging stations, connectors), `V4` (journeys, routes, charging sessions), `V5` (battery consumption records), `V6` (battery-spec provenance columns and `vehicle_battery_spec_sources`, the `deleted_accounts` tombstone table, VIN unique per owner instead of globally), `V7` (data only: the verified Tata Motors / Mahindra catalogue, 30 specs with 68 sources; see `docs/catalog/` in the repository root), `V8` (per-user locked `user_sync_state`, durable append-only `sync_change_log`, `change_seq` triggers across all 6 user-owned tables, and `create_payload_hash` columns).
 - `user_profiles` is the root of all user-owned data. Its `id` is the Keycloak user id (token `sub`); identities live in Keycloak, so there is no foreign key to an auth table.
 - In the `dev` profile, Flyway runs automatically on application startup as `evora_app` against schema `evora` and tracks applied versions in `evora.flyway_schema_history`.
 - Hibernate runs with `ddl-auto: validate`, so schema changes must always be introduced via Flyway migrations.
@@ -230,36 +230,37 @@ a request body is ignored. When `EVORA_JWT_JWKS_URI` is blank, every token is re
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/v1/me` | Caller's profile; created on the first call (display name from the token) |
-| `PATCH` | `/api/v1/me` | Update display name, distance unit, currency (ISO 4217), timezone (IANA) |
+| `PATCH` | `/api/v1/me` | Update display name, distance unit, currency (ISO 4217), timezone (IANA); requires `expectedSyncVersion` |
 | `DELETE` | `/api/v1/me?confirm=true` | Immediately and permanently erase the caller's EVORA data (profile and everything it owns), record a tombstone, and return `{evoraDataDeleted, deletedAt, identityAccountDeleted: false, identityAccountAction: "delete_account"}`. The client then runs Keycloak's `delete_account` action. Without `confirm=true` it is a `400`. See [`docs/ACCOUNT_DELETION.md`](../docs/ACCOUNT_DELETION.md) |
 | `GET` | `/api/v1/vehicles` | Caller's vehicles (soft-deleted ones excluded) |
-| `POST` | `/api/v1/vehicles` | Create a vehicle; optional client-generated `id`; the first vehicle becomes the default |
+| `POST` | `/api/v1/vehicles` | Create a vehicle; optional client-generated `id` (normalized payload hash supports `200 Idempotent-Replay: true`, `409` mismatch/foreign-id, `410` deleted-id); the first vehicle becomes the default |
 | `GET` | `/api/v1/vehicles/{id}` | One vehicle; another user's vehicle is a `404` |
-| `PATCH` | `/api/v1/vehicles/{id}` | Partial update; `""` clears optional text fields; `defaultVehicle: true` moves the default |
-| `DELETE` | `/api/v1/vehicles/{id}` | Soft delete (tombstone kept for offline sync) |
-| `GET` | `/api/v1/battery-specs?category=&make=&model=` | Verified battery-spec catalogue (read-only). All filters optional; `make` and `model` match exactly, ignoring case (max 100 characters). Sorted by make, model, launch date, generation, capacity, drive layout. Each entry carries its `sources` |
-| `GET` | `/api/v1/battery-specs/{id}` | One specification with its sources |
-| `GET` | `/api/v1/stations?minLat=&maxLat=&minLon=&maxLon=` | Stations in a bounding box (at most 2° per side), sorted by name. Optional `connectorType`, `minPowerKw` (a station matches when any one connector meets both) and `limit` (default 100, max 200). The response has `truncated: true` when more stations matched |
-| `GET` | `/api/v1/stations/{id}` | One station with its connectors |
+| `PATCH` | `/api/v1/vehicles/{id}` | Partial update requiring `expectedSyncVersion` (`409` with server record on stale version); `""` clears optional text fields; `defaultVehicle: true` moves the default |
+| `DELETE` | `/api/v1/vehicles/{id}?expectedSyncVersion=` | Soft delete (tombstone kept for offline sync); requires `expectedSyncVersion` |
+| `GET` | `/api/v1/battery-specs?category=&make=&model=` | Public anonymous verified battery-spec catalogue (ignores `Authorization` header; `Cache-Control: public, max-age=300`). All filters optional; `make` and `model` match exactly, ignoring case (max 100 characters). Each entry carries its `sources` |
+| `GET` | `/api/v1/battery-specs/{id}` | Public anonymous specification detail (`Cache-Control: public, max-age=300`) |
+| `GET` | `/api/v1/stations?minLat=&maxLat=&minLon=&maxLon=` | Public anonymous stations in a bounding box (`<= 2°` per side, ignores `Authorization` header; independent `Cache-Control: public, max-age=60`). Optional `connectorType`, `minPowerKw`, `limit` (`<= 200`), `truncated` flag |
+| `GET` | `/api/v1/stations/{id}` | Public anonymous station detail with connectors (`Cache-Control: public, max-age=60`) |
 | `GET` | `/api/v1/journeys` | Caller's journeys, most recently updated first (soft-deleted ones excluded) |
-| `POST` | `/api/v1/journeys` | Plan a journey for one of the caller's vehicles; target arrival SoC defaults to the vehicle's reserve |
+| `POST` | `/api/v1/journeys` | Plan a journey for one of the caller's vehicles (idempotent client `id`, target arrival SoC defaults to vehicle reserve and warns via `targetBelowReserveWarning` without mutating when lower) |
 | `GET` | `/api/v1/journeys/{id}` | One journey |
-| `PATCH` | `/api/v1/journeys/{id}` | Edit the plan (only while `PLANNED`), change `journeyStatus`, or record offline start/completion times |
-| `DELETE` | `/api/v1/journeys/{id}` | Soft delete; its routes are no longer reachable |
+| `PATCH` | `/api/v1/journeys/{id}` | Edit the plan (only while `PLANNED`), change `journeyStatus`, or record offline start/completion times; requires `expectedSyncVersion` |
+| `DELETE` | `/api/v1/journeys/{id}?expectedSyncVersion=` | Soft delete requiring `expectedSyncVersion`; its routes are no longer reachable |
 | `GET` | `/api/v1/journeys/{id}/routes` | Route snapshots, by version |
-| `POST` | `/api/v1/journeys/{id}/routes` | Add a route snapshot (next version); the first route, or one sent with `selected: true`, becomes the selected route |
+| `POST` | `/api/v1/journeys/{id}/routes` | Add a route snapshot (idempotent client `id`, validates `waypointsSummary` against Waypoint Schema `v1`: 2–100 items, `ORIGIN` first, `DESTINATION` last, <= 64 KiB) |
 | `GET` | `/api/v1/journeys/{id}/routes/{routeId}` | One route snapshot |
 | `POST` | `/api/v1/journeys/{id}/routes/{routeId}/select` | Make this the journey's selected route |
 | `GET` | `/api/v1/charging-sessions` | Caller's charging sessions, most recent first (not-yet-started ones lead). With `?journeyId=`, that journey's stops in time order |
-| `POST` | `/api/v1/charging-sessions` | Record a session for one of the caller's vehicles: planned, live, or logged afterwards. Optional journey, catalog station/connector or ad-hoc location |
+| `POST` | `/api/v1/charging-sessions` | Record a session (idempotent client `id`, planned/live/logged afterwards; optional journey, station/connector or ad-hoc location) |
 | `GET` | `/api/v1/charging-sessions/{id}` | One session |
-| `PATCH` | `/api/v1/charging-sessions/{id}` | Correct measurements or links, change `sessionStatus`, or record offline start/end times |
-| `DELETE` | `/api/v1/charging-sessions/{id}` | Soft delete |
+| `PATCH` | `/api/v1/charging-sessions/{id}` | Correct measurements or links, change `sessionStatus`, or record offline times; requires `expectedSyncVersion` |
+| `DELETE` | `/api/v1/charging-sessions/{id}?expectedSyncVersion=` | Soft delete requiring `expectedSyncVersion` |
 | `POST` | `/api/v1/battery-records` | Upload 1–500 battery readings in one atomic batch; re-sent ids return the stored reading (`created` counts the new ones) |
 | `GET` | `/api/v1/battery-records?vehicleId=` | A vehicle's readings in `[from, to)` (default: the last 7 days), oldest first; `limit` default 500, max 2000, `truncated` flag |
 | `GET` | `/api/v1/battery-records?journeyId=` | Readings taken on one journey, oldest first (same `limit`) |
 | `GET` | `/api/v1/battery-records/latest?vehicleId=` | The vehicle's most recent reading (last known state of charge) |
 | `GET` | `/api/v1/battery-records/{id}` | One reading |
+| `GET` | `/api/v1/sync/changes?cursor=&limit=` | Incremental pull sync feed ordered by per-user monotonic `changeSeq` (`limit` 1–500); retains durable delete tombstones and signals `fullResyncRequired` when cursor is out of window |
 
 - **Errors** are RFC 9457 problem details (`application/problem+json`). Validation errors add an `errors`
   array of `{field, message}`. Database constraint failures return a fixed `409` message with no SQL details.
@@ -294,14 +295,8 @@ a request body is ignored. When `EVORA_JWT_JWKS_URI` is blank, every token is re
   `413 Payload too large`, both when `Content-Length` declares it and when a chunked body exceeds it.
 - **Deleted accounts:** after `DELETE /api/v1/me`, every `/api/v1/**` request with that subject's token is a
   `403` problem titled `Account deleted` (the access token may still be valid for up to 5 minutes).
-- **Status codes:** `200`/`201` (with `Location`)/`204` on success; `400` for validation, malformed JSON, wrong
-  types and refused state changes; `401` for a missing or invalid token; `403` only for a deleted account;
-  `404` for a missing resource *and* for another user's (so nothing is revealed); `405`/`415` for a wrong
-  method or content type; `409` for a database conflict (reused id, duplicate VIN of your own); `413` for an
-  oversized body. There are no roles yet, and ownership failures are `404`/`400` by design. `422` is not used.
-  Unexpected failures are a `500` with a fixed message.
-- **Rate limiting:** not implemented in the API. Keycloak's brute-force protection guards sign-in; request rate
-  limits belong in the reverse proxy or gateway chosen with production hosting (deferred).
+- **Status codes:** `200` (with optional `Idempotent-Replay: true`) / `201` (with `Location`) / `204` on success; `400` for validation, malformed JSON, wrong types, missing `expectedSyncVersion`, invalid waypoint schema v1, and refused state changes; `401` for a missing or invalid token on protected endpoints; `403` only for a deleted account; `404` for a missing resource *and* for another user's (so nothing is revealed); `405`/`415` for a wrong method or content type; `409` for idempotency payload/owner conflicts, duplicate VIN of your own, and optimistic `expectedSyncVersion` conflicts (including `currentSyncVersion` and current `record` for the owner only); `410` when retrying a deleted client ID; `413` for an oversized body; `429` with `Retry-After` when exceeding the public catalogue rate limit. `422` is not used. Unexpected failures are a `500` with a fixed message.
+- **Public catalogue rate limiting:** `PublicCatalogRateLimitFilter` enforces a per-client-IP token bucket (`60 req/min`, burst `20`) strictly on `GET /api/v1/battery-specs*` and `GET /api/v1/stations*` (using `remoteAddr`, returning `429` ProblemDetail + `Retry-After`). State is in-process per JVM instance; multi-instance production deployments require gateway/Redis distributed rate limiting in Phase 6.
 
 ## Testing Commands
 
@@ -313,9 +308,13 @@ Run compile, all tests, and package build using Maven Wrapper:
 .\mvnw.cmd package
 ```
 
-`.\mvnw.cmd -B clean verify` runs 153 tests (0 failures, 0 skipped on 2026-12-07). Besides the unit, MVC and context tests, the integration tests start a **disposable** `postgres:17-alpine` container through Testcontainers, so **Docker Desktop must be running**. It is set up like `compose.yaml`: `evora_app` runs Flyway and the application. They verify:
+`.\mvnw.cmd -B clean verify` runs 170 tests (0 failures, 0 skipped on 2026-12-08). Besides the unit, MVC and context tests, the integration tests start a **disposable** `postgres:17-alpine` container through Testcontainers, so **Docker Desktop must be running**. It is set up like `compose.yaml`: `evora_app` runs Flyway and the application. They verify:
 
-- `MigrationIntegrationTest`: `V1`–`V7` order, the exact table set, `user_profiles` as the root table, no `PUBLIC` access to `evora`, RLS state, and the invariant trigger functions.
+- `MigrationIntegrationTest`: `V1`–`V8` order, exact table set (`user_sync_state`, `sync_change_log`), `user_profiles` as the root table, no `PUBLIC` access to `evora`, RLS state, and the invariant/sync trigger functions.
+- `SyncSequenceConcurrencyIntegrationTest`: PG 17 proof that per-user `user_sync_state` row locks serialize concurrent writers until commit, rollback leaves zero gaps, independent users do not block each other, and all 6 user tables + tombstones log cleanly.
+- `SyncChangesApiIntegrationTest`: `GET /api/v1/sync/changes` cursor pagination (`limit <= 500`), ordered replay across all 6 entity types, durable delete tombstones, tenant isolation, and `fullResyncRequired` on invalid/compacted cursors.
+- `PublicCatalogRateLimitFilterTest`, `PublicCatalogRateLimitIntegrationTest`: token-bucket `20` burst / `60 rpm` enforcement, `429` ProblemDetail + `Retry-After`, IP isolation, header-spoof resistance, and independent `Cache-Control` headers (`300` s battery specs vs `60` s stations).
+- `WaypointValidatorTest`: Waypoint Schema `v1` rules, endpoint placement, sequence ordering, `> 100` limit, unsupported versions, and 64 KiB UTF-8 byte cap.
 - `ReferentialIntegrityIntegrationTest`: cross-tenant composite FKs, column-list `SET NULL`, the deferred invariants, the `user_profiles` cascade, `CHECK` and partial unique constraints.
 - `RepositoryIntegrationTest`: every repository through JPA (after Hibernate `validate`), owner scoping, `jsonb` and enum round trips.
 - `ApiSecurityIntegrationTest`, `CorsConfiguredIntegrationTest`: public vs protected endpoints, 11 kinds of rejected token (expired, wrong issuer or realm, missing or wrong audience, ID token, foreign key, `alg: none`, ...), security headers, no session cookie, CORS, problem-details errors, and the OpenAPI document.

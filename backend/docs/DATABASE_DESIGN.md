@@ -702,3 +702,27 @@ Since Phase 3 there are 11 entities (`VehicleBatterySpecSource` and `DeletedAcco
 ### 10.4 Upgrade path
 
 An existing `V5` database upgrades in place: no table or row is dropped (`CatalogAndUpgradeMigrationIntegrationTest.anExistingV5DatabaseWithDataUpgradesToV7Intact`). `V7` fails rather than duplicating if an operator had already inserted a verified row with the same identity.
+
+---
+
+## 11. Phase 4 Changes (`V8`)
+
+Phase 4 (`V8__offline_sync_cursor_and_idempotency.sql`) implements the durable server-side synchronization substrate (13 tables total in `evora`, adding `UserSyncState` and `SyncChangeLog`).
+
+### 11.1 Monotonic Per-User Cursor (`user_sync_state` + `change_seq`)
+
+- `evora.user_sync_state (user_id UUID PK FK -> user_profiles ON DELETE CASCADE, last_change_seq BIGINT, min_available_change_seq BIGINT, updated_at TIMESTAMPTZ)` holds one counter row per user.
+- All 6 user-owned tables (`user_profiles`, `vehicles`, `journeys`, `journey_routes`, `charging_sessions`, `battery_consumption_records`) carry `change_seq BIGINT NOT NULL DEFAULT 1`.
+- PostgreSQL `BEFORE INSERT OR UPDATE` triggers call `evora.next_user_change_seq(user_id)` which updates `user_sync_state` with an exclusive row lock held until `COMMIT` or `ROLLBACK`. Concurrent writers for the same user serialize until commit, eliminating out-of-order cursor visibility gaps under `READ COMMITTED`, while distinct users do not block each other (`SyncSequenceConcurrencyIntegrationTest`).
+- `AFTER INSERT / UPDATE / DELETE` triggers append ordered events to `evora.sync_change_log (PRIMARY KEY (user_id, change_seq))`, retaining soft-delete tombstones (`deleted = true`) indefinitely in Phase 4. `BEFORE DELETE` on `user_profiles` marks transaction-local `evora.deleting_account_id` so full account erasure via `DELETE /api/v1/me` cascades cleanly leaving zero sync rows.
+
+### 11.2 Client Idempotency Without a Separate Idempotency Table
+
+- `vehicles`, `journeys`, `journey_routes`, and `charging_sessions` gain `create_payload_hash VARCHAR(64)` (`CHECK (create_payload_hash ~ '^[0-9a-f]{64}$')`).
+- Normalized canonical JSON SHA-256 hashes enable `200 OK + Idempotent-Replay: true` on identical retries, `409 Conflict` on mismatched payloads or foreign-owned IDs, and `410 Gone` when re-submitting a soft-deleted owner ID.
+
+### 11.3 Pre-Migration Backup & Rollback Strategy (`V7 -> V8`)
+
+- Before applying `V8` to any long-lived database (`evora_dev`), take a custom-format backup with `pg_dump -Fc`.
+- `V8` is forward-only and preserves every existing pre-V8 row cleanly (verified by `CatalogAndUpgradeMigrationIntegrationTest.anExistingV5DatabaseWithDataUpgradesToV8Intact` / V7->V8 paths, backfilling `change_seq` and `sync_change_log`).
+- Because Flyway migrations are immutable once applied, rolling back a live `V8` migration restores the pre-V8 `pg_dump` snapshot into a clean schema/volume rather than issuing ad-hoc `DROP` DDL.
