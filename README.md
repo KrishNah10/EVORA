@@ -57,12 +57,12 @@ Most navigation apps treat an EV like a petrol car with a smaller tank and assum
 | **0** | Repository, product scope, architecture decisions | ✅ Done |
 | **1** | Spring Boot backend foundation · Docker PostgreSQL 17 · EVORA design system (mobile) | ✅ Done |
 | **2** | 9-table domain schema · Flyway `V1`–`V5` · JPA entities and repositories · integration tests | ✅ Done ¹ |
-| **3** | Keycloak (OpenID Connect) token validation · owner-scoped REST APIs | 🚧 In progress ² |
+| **3** | Keycloak (OpenID Connect) token validation · owner-scoped REST APIs | 🚧 APIs verified; 2 items blocked ² |
 | **4** | Offline SQLite sync · mobile ↔ API integration | ⏳ Planned |
 | **5** | Battery intelligence · telemetry · agentic recommendations | ⏳ Planned |
 | **6** | End-to-end verification and production hardening | ⏳ Planned |
 
-<sub>² Auth, profile, vehicle, battery-spec, station-discovery, journey/route, charging-session and battery-reading APIs are built and tested (120 tests).</sub>
+<sub>² Auth, profile, vehicle, battery-spec, station-discovery, journey/route, charging-session and battery-reading APIs are built and tested (126 tests plus a live Keycloak end-to-end run). Battery-spec seed data and account deletion are waiting on owner decisions; see the [Phase 3 handover](docs/PHASE_3_HANDOVER.md).</sub>
 
 <sub>¹ Phase 2 originally targeted Supabase. EVORA has since moved to self-hosted PostgreSQL 17 and Keycloak; the schema is unchanged. Where production runs is still to be decided.</sub>
 
@@ -232,7 +232,7 @@ cd backend
 .\mvnw.cmd verify
 ```
 
-**120 tests.** The integration tests start throwaway PostgreSQL 17 containers set up like `compose.yaml` and sign test tokens with an in-memory key. They never touch your local development database or Keycloak.
+**126 tests.** The integration tests start throwaway PostgreSQL 17 containers set up like `compose.yaml` and sign test tokens with an in-memory key. They never touch your local development database or Keycloak.
 
 | Suite | Proves |
 |---|---|
@@ -243,6 +243,7 @@ cd backend
 | `ProfileApiIntegrationTest` · `VehicleApiIntegrationTest` | Users only ever see and change their own data; validation and conflicts return clean errors |
 | `StationApiIntegrationTest` · `JourneyApiIntegrationTest` | Station search filters and limits; journeys follow the status lifecycle, stay private, and keep one selected route |
 | `ChargingSessionApiIntegrationTest` · `BatteryRecordApiIntegrationTest` | Sessions follow their status rules and only link to the user's own records; battery uploads are atomic and safe to retry |
+| `ApiErrorHandlingIntegrationTest` | Malformed input and unexpected failures return clean problem details that leak nothing internal |
 
 ---
 
@@ -290,6 +291,7 @@ EVORA/
 | [Database Design](backend/docs/DATABASE_DESIGN.md) | Every table, column, constraint and index |
 | [Archived Supabase cleanup](backend/docs/archive/supabase/README.md) | Removing what was provisioned in the former Supabase project |
 | [Phase 2 Completion Report](backend/docs/PHASE_2_COMPLETION_REPORT.md) | What was delivered, and the evidence |
+| [Phase 3 Handover](docs/PHASE_3_HANDOVER.md) | Phase 3 evidence, security review, open decisions and production requirements |
 | [Backend README](backend/README.md) | Profiles, sign-in, API, commands, troubleshooting |
 
 ---

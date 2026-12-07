@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.evora.backend.dto.battery.CreateBatteryRecordsRequest;
 import com.evora.backend.repository.VehicleBatterySpecRepository;
 import com.evora.backend.support.AbstractApiIntegrationTest;
 import com.evora.backend.support.TestFixtures;
@@ -111,6 +112,24 @@ class BatteryRecordApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
+    void aFullBatchOf500ReadingsIsStored() throws Exception {
+        Instant start = now.minus(10, ChronoUnit.HOURS);
+        String[] readings = IntStream.range(0, CreateBatteryRecordsRequest.MAX_RECORDS)
+                .mapToObj(i -> reading(vehicleId, start.plus(i, ChronoUnit.MINUTES),
+                        String.valueOf(100 - i / 10), ", \"distanceDeltaKm\": 0.85, \"energyConsumedKwh\": 0.121"))
+                .toArray(String[]::new);
+        upload(ownerToken, readings)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.created").value(500))
+                .andExpect(jsonPath("$.records", hasSize(500)));
+        list("?vehicleId=%s&from=%s&limit=2000".formatted(vehicleId, start))
+                .andExpect(jsonPath("$.truncated").value(false))
+                .andExpect(jsonPath("$.records", hasSize(500)))
+                .andExpect(jsonPath("$.records[0].recordedAt").value(start.toString()))
+                .andExpect(jsonPath("$.records[499].socPct").value(51));
+    }
+
+    @Test
     void repeatedIdInOneBatchIsRejected() throws Exception {
         UUID id = UUID.randomUUID();
         upload(ownerToken, reading(vehicleId, now, "50", idField(id)), reading(vehicleId, now, "49", idField(id)))
@@ -128,6 +147,8 @@ class BatteryRecordApiIntegrationTest extends AbstractApiIntegrationTest {
         String otherJourneysRoute = createRoute(otherToken, othersJourney);
 
         expectFieldError("records[1].vehicleId", reading(vehicleId, now, "50", ""), reading(othersVehicle, now, "50", ""));
+        // The valid first reading of the rejected batch was not stored either.
+        list("?vehicleId=" + vehicleId).andExpect(jsonPath("$.records", hasSize(0)));
         expectFieldError("records[0].journeyId", reading(vehicleId, now, "50", journeyField(othersJourney)));
         expectFieldError("records[0].journeyRouteId",
                 reading(vehicleId, now, "50", ", \"journeyRouteId\": \"" + route + "\""));

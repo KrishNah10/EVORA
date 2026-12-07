@@ -27,7 +27,7 @@ This roadmap enforces strict phase gating. Progress is tracked against verified 
 - **Step 4 — Flyway Migrations (`V2`–`V5`) & JPA Entities (`COMPLETED` on `feature/database-security-foundation`):**
   - `V2`–`V5`, 9 JPA entities, 9 owner-scoped Spring Data repositories, and Testcontainers PostgreSQL 17 integration tests of migrations and referential integrity.
 
-## Phase 3: Authentication & Core REST APIs (`IN PROGRESS`)
+## Phase 3: Authentication & Core REST APIs (`BLOCKED` on owner decisions — see [`PHASE_3_HANDOVER.md`](PHASE_3_HANDOVER.md))
 
 - **Step 1 — Auth, profiles, vehicles, spec catalog (`COMPLETED`, PR #6; not deployed):**
   - Lazy, race-safe provisioning of `evora.user_profiles`; `GET/PATCH /api/v1/me`; owner-scoped vehicle CRUD with soft delete and default-vehicle handling; read-only battery-spec catalog.
@@ -38,12 +38,13 @@ This roadmap enforces strict phase gating. Progress is tracked against verified 
 - **Step 2a — Station discovery, journeys and route snapshots (`COMPLETED`, PR #9; not deployed):**
   - Bounding-box station search (connector/power filters, capped box and page size, `truncated` flag) and station detail.
   - Owner-scoped journeys: plan edits while `PLANNED`, enforced status transitions, offline start/completion times, soft delete. Versioned route snapshots with one selected route per journey. 92 automated tests.
-- **Step 2b — Charging sessions and battery consumption APIs (`COMPLETED` locally on `feature/phase3-sessions-consumption`; not deployed):**
+- **Step 2b — Charging sessions and battery consumption APIs (`COMPLETED`, PR #10; not deployed):**
   - Owner-scoped charging sessions: planned, live or logged afterwards; enforced status transitions with stamped or offline times; station/connector consistency; late corrections; soft delete.
   - Append-only battery readings: atomic batch upload (up to 500) with idempotent retries by client id, vehicle time windows, per-journey series and latest reading. 120 automated tests.
-- **Step 3 — Battery-spec catalog seed data (`NOT STARTED`):** needs curated, source-attributed specifications and a new migration.
+- **Step 2c — Phase 3 verification (`COMPLETED`):** error-handling and edge-case tests (126 automated tests), a live Keycloak end-to-end run (hosted registration/login with PKCE, every endpoint, two-user isolation, logout: 51/51 checks), security review and handover report.
+- **Step 3 — Battery-spec catalog seed data (`BLOCKED` — decision D1):** needs curated, source-attributed specifications and a new migration. Until then no vehicle can be created outside tests, because every vehicle needs a spec.
 - **Production hosting (`NOT DECIDED`):** where PostgreSQL and Keycloak run in production (self-hosted or managed), with TLS, backups and a production Keycloak setup (not `start-dev`).
-- **Account deletion (`NOT STARTED`):** remove a user's EVORA data when their Keycloak account is deleted.
+- **Account deletion (`BLOCKED` — decision D2):** remove a user's EVORA data when their Keycloak account is deleted. The cascade from `user_profiles` is in place; how the identity is removed, timing and retention need a decision.
 
 ## Phase 4: Offline-First Mobile Sync & SQLite Integration
 
