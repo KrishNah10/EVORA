@@ -152,6 +152,42 @@ class ChargingSessionApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
+    void linksCanBeReplacedButAPartialUpdateNeverDropsThem() throws Exception {
+        ChargingStation station = stations.saveAndFlush(TestFixtures.station());
+        ChargingConnector connector = connectors.saveAndFlush(TestFixtures.connector(station.getId(), "1"));
+        String firstJourney = createJourney(ownerToken, vehicleId);
+        String secondJourney = createJourney(ownerToken, vehicleId);
+        Instant editedOffline = Instant.now().minus(5, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.SECONDS);
+        String url = SESSIONS + "/" + sessionId(create(ownerToken, body(vehicleId,
+                ", \"journeyId\": \"%s\", \"stationId\": \"%s\", \"connectorId\": \"%s\""
+                        .formatted(firstJourney, station.getId(), connector.getId()))));
+
+        // Unrelated edits keep every link and advance the sync metadata.
+        mvc.perform(patchJson(url, ownerToken, "{\"peakPowerKw\": 47.5, \"clientUpdatedAt\": \"%s\"}"
+                        .formatted(editedOffline)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.journeyId").value(firstJourney))
+                .andExpect(jsonPath("$.stationId").value(station.getId().toString()))
+                .andExpect(jsonPath("$.connectorId").value(connector.getId().toString()))
+                .andExpect(jsonPath("$.clientUpdatedAt").value(editedOffline.toString()))
+                .andExpect(jsonPath("$.syncVersion").value(2));
+        // An explicit null is "unchanged", not "remove".
+        mvc.perform(patchJson(url, ownerToken, "{\"journeyId\": null, \"stationId\": null, \"connectorId\": null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.journeyId").value(firstJourney))
+                .andExpect(jsonPath("$.connectorId").value(connector.getId().toString()));
+        mvc.perform(patchJson(url, ownerToken, "{\"journeyId\": \"" + secondJourney + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.journeyId").value(secondJourney))
+                .andExpect(jsonPath("$.stationId").value(station.getId().toString()))
+                .andExpect(jsonPath("$.syncVersion").value(4));
+        mvc.perform(get(SESSIONS + "?journeyId=" + firstJourney).header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(jsonPath("$", hasSize(0)));
+        mvc.perform(get(SESSIONS + "?journeyId=" + secondJourney).header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(jsonPath("$", hasSize(1)));
+    }
+
+    @Test
     void anotherUsersSessionIsIndistinguishableFromAMissingOne() throws Exception {
         String id = sessionId(create(ownerToken, body(vehicleId, "")));
         String otherToken = bearer(newUser());

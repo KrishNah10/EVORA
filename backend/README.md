@@ -135,6 +135,11 @@ The realm `evora` allows self-registration with e-mail as the username, enforces
 The mobile app uses the public client `evora-mobile`: authorization code flow with PKCE (`S256`) only, with redirect URIs `evora://*` and `exp://*`. Its access tokens carry the `evora-api` audience the backend requires, and ID tokens do not.
 
 - **Issuer:** `<KEYCLOAK_URL>/realms/evora`. `KEYCLOAK_URL` fixes it, so it is the same however Keycloak is reached. To test on a phone, set `KEYCLOAK_URL` to this computer's LAN address and point `EVORA_JWT_ISSUER` / `EVORA_JWT_JWKS_URI` at the same host.
+- **Accounts and passwords:** registration, login and password storage happen entirely in Keycloak (which hashes
+  passwords). The EVORA database stores no credentials, and the API has no login or register endpoint.
+- **Sign-out:** the app ends the Keycloak session at `<issuer>/protocol/openid-connect/logout` with its refresh
+  token, which then stops working. The API is stateless, so an access token issued before sign-out stays valid until
+  it expires (5 minutes, `accessTokenLifespan` in the realm).
 - **Manual API calls (curl):** `evora-mobile` deliberately has no password grant. For local experiments, create a separate client in the admin console with *Direct access grants* and an `evora-api` audience mapper. Never enable the password grant on `evora-mobile`.
 
 ## Profiles & Startup Commands
@@ -176,6 +181,8 @@ When no profile is specified, `spring.profiles.default: local` excludes DataSour
 - `user_profiles` is the root of all user-owned data. Its `id` is the Keycloak user id (token `sub`); identities live in Keycloak, so there is no foreign key to an auth table.
 - In the `dev` profile, Flyway runs automatically on application startup as `evora_app` against schema `evora` and tracks applied versions in `evora.flyway_schema_history`.
 - Hibernate runs with `ddl-auto: validate`, so schema changes must always be introduced via Flyway migrations.
+- A database created before `V2`–`V5` existed (for example an older `evora-postgres-dev` volume) gets them on the
+  next `dev` start. They only create objects; nothing existing is dropped. Never edit an applied migration: add `V6`.
 
 To inspect applied migrations in PostgreSQL:
 
@@ -264,7 +271,14 @@ a request body is ignored. When `EVORA_JWT_JWKS_URI` is blank, every token is re
   `?vehicleId=` or `?journeyId=` that point at someone else's record just return nothing.
 - **Station catalog:** shared and read-only through the API; it has no data until a station feed is imported.
 - **Battery-spec catalog:** the table has no owner column, so the API cannot create specs. The catalog is
-  seeded by operators, and it is empty until curated data is added in a new migration.
+  seeded by operators, and it is empty until curated data is added in a new migration. Every vehicle needs a
+  `batterySpecId`, so until then vehicles (and the journeys, sessions and readings that need one) can only be
+  created in tests. Only specs marked verified are listed; any existing spec id is accepted.
+- **Status codes:** `200`/`201` (with `Location`)/`204` on success; `400` for validation, malformed JSON, wrong
+  types and refused state changes; `401` for a missing or invalid token; `404` for a missing resource *and* for
+  another user's (so nothing is revealed); `405`/`415` for a wrong method or content type; `409` for a database
+  conflict (reused id, duplicate VIN). `403` is not used: there are no roles yet, and ownership failures are
+  `404`/`400` by design. `422` is not used. Unexpected failures are a `500` with a fixed message.
 
 ## Testing Commands
 
@@ -276,7 +290,7 @@ Run compile, all tests, and package build using Maven Wrapper:
 .\mvnw.cmd package
 ```
 
-`.\mvnw.cmd test` runs 120 tests. Besides the unit, MVC and context tests, the integration tests start a **disposable** `postgres:17-alpine` container through Testcontainers, so **Docker Desktop must be running**. It is set up like `compose.yaml`: `evora_app` runs Flyway and the application. They verify:
+`.\mvnw.cmd test` runs 126 tests. Besides the unit, MVC and context tests, the integration tests start a **disposable** `postgres:17-alpine` container through Testcontainers, so **Docker Desktop must be running**. It is set up like `compose.yaml`: `evora_app` runs Flyway and the application. They verify:
 
 - `MigrationIntegrationTest`: `V1`–`V5` order, the exact table set, `user_profiles` as the root table, no `PUBLIC` access to `evora`, RLS state, and the invariant trigger functions.
 - `ReferentialIntegrityIntegrationTest`: cross-tenant composite FKs, column-list `SET NULL`, the deferred invariants, the `user_profiles` cascade, `CHECK` and partial unique constraints.
@@ -287,6 +301,7 @@ Run compile, all tests, and package build using Maven Wrapper:
 - `JourneyApiIntegrationTest`: journey defaults and rounding, vehicle ownership in the body, cross-user `404`s, the status lifecycle and offline times, soft-delete tombstones, and versioned routes with a single selected route.
 - `ChargingSessionApiIntegrationTest`: vehicle and journey ownership, station/connector consistency, the status lifecycle with stamped and offline times, late corrections, list ordering and the journey filter, `409` on a reused id, and soft-delete tombstones.
 - `BatteryRecordApiIntegrationTest`: batch order and rounding, safe retries, all-or-nothing batches, ownership of every link (vehicle, journey, route), validation paths such as `records[1].vehicleId`, time windows, `truncated`, the latest reading, and append-only reads.
+- `ApiErrorHandlingIntegrationTest`: malformed JSON, wrong types, `405`/`415`, and an unexpected failure as a generic `500`, none of them leaking parser, exception or internal details.
 - `ProfileApiIntegrationTest`, `VehicleApiIntegrationTest`: lazy profile provisioning, cross-user isolation (`404`), owner taken only from the token, default-vehicle switching, validation, `409` conflicts, soft delete, and the read-only spec catalog. Tokens are signed with an in-memory ES256 key and verified by the production decoder.
 
 These tests never touch `evora-postgres-dev`, Keycloak, or the local volumes.
