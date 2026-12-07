@@ -1,6 +1,7 @@
 package com.evora.backend.repository;
 
 import com.evora.backend.entity.JourneyRoute;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,6 +47,13 @@ public interface JourneyRouteRepository extends Repository<JourneyRoute, UUID> {
               and exists (select 1 from Journey j where j.id = r.journeyId and j.userId = :userId)
             """)
     Optional<JourneyRoute> findOwnedAnyStateById(@Param("userId") UUID userId, @Param("routeId") UUID routeId);
+
+    @Query("""
+            select r from JourneyRoute r
+            where r.id in :ids
+              and exists (select 1 from Journey j where j.id = r.journeyId and j.userId = :userId)
+            """)
+    List<JourneyRoute> findAllOwnedByIdIn(@Param("userId") UUID userId, @Param("ids") Collection<UUID> ids);
 
     boolean existsById(UUID id);
 

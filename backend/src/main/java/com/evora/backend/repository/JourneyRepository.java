@@ -1,6 +1,7 @@
 package com.evora.backend.repository;
 
 import com.evora.backend.entity.Journey;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,8 @@ public interface JourneyRepository extends Repository<Journey, UUID> {
     Optional<Journey> findByIdAndUserId(UUID id, UUID userId);
 
     boolean existsById(UUID id);
+
+    List<Journey> findAllByUserIdAndIdIn(UUID userId, Collection<UUID> ids);
 
     List<Journey> findAllByUserIdAndDeletedAtIsNullOrderByUpdatedAtDesc(UUID userId);
 

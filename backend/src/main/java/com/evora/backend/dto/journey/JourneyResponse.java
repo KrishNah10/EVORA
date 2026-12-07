@@ -1,8 +1,10 @@
 package com.evora.backend.dto.journey;
 
 import com.evora.backend.entity.Journey;
+import com.evora.backend.entity.Vehicle;
 import com.evora.backend.entity.enums.JourneyStatus;
 import com.evora.backend.entity.enums.SocSource;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -21,6 +23,8 @@ public record JourneyResponse(
         BigDecimal initialSocPct,
         SocSource initialSocSource,
         BigDecimal targetArrivalSocPct,
+        @Schema(nullable = true) BigDecimal vehicleMinReserveSocPct,
+        boolean targetBelowReserveWarning,
         Instant plannedDepartureAt,
         Instant actualStartedAt,
         Instant actualCompletedAt,
@@ -32,7 +36,9 @@ public record JourneyResponse(
         Instant createdAt,
         Instant updatedAt) {
 
-    public static JourneyResponse from(Journey journey) {
+    public static JourneyResponse from(Journey journey, Vehicle vehicle) {
+        BigDecimal reserve = vehicle != null ? vehicle.getMinReserveSocPct() : null;
+        boolean belowReserve = reserve != null && journey.getTargetArrivalSocPct().compareTo(reserve) < 0;
         return new JourneyResponse(
                 journey.getId(),
                 journey.getVehicleId(),
@@ -46,6 +52,8 @@ public record JourneyResponse(
                 journey.getInitialSocPct(),
                 journey.getInitialSocSource(),
                 journey.getTargetArrivalSocPct(),
+                reserve,
+                belowReserve,
                 journey.getPlannedDepartureAt(),
                 journey.getActualStartedAt(),
                 journey.getActualCompletedAt(),

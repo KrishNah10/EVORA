@@ -1,6 +1,7 @@
 package com.evora.backend.repository;
 
 import com.evora.backend.entity.ChargingSession;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,8 @@ public interface ChargingSessionRepository extends Repository<ChargingSession, U
     Optional<ChargingSession> findByIdAndUserId(UUID id, UUID userId);
 
     boolean existsById(UUID id);
+
+    List<ChargingSession> findAllByUserIdAndIdIn(UUID userId, Collection<UUID> ids);
 
     List<ChargingSession> findAllByUserIdAndDeletedAtIsNullOrderByStartedAtDesc(UUID userId);
 

@@ -57,8 +57,9 @@ class ApiSecurityIntegrationTest extends AbstractApiIntegrationTest {
     @Test
     void apiRequiresBearerToken() throws Exception {
         for (String path : new String[] {"/api/v1/me", "/api/v1/vehicles",
-                "/api/v1/journeys", "/api/v1/charging-sessions", "/api/v1/battery-records/latest?vehicleId="
-                        + UUID.randomUUID()}) {
+                "/api/v1/journeys", "/api/v1/charging-sessions",
+                "/api/v1/sync/changes?cursor=0&limit=50",
+                "/api/v1/battery-records/latest?vehicleId=" + UUID.randomUUID()}) {
             mvc.perform(get(path))
                     .andExpect(status().isUnauthorized())
                     .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, startsWith("Bearer")));
@@ -136,6 +137,7 @@ class ApiSecurityIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/me']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/charging-sessions']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/battery-records']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/sync/changes']").exists())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
                 .andExpect(jsonPath("$.security[0].bearerAuth").isArray())
                 .andExpect(jsonPath("$.paths['/api/v1/health'].get.security", empty()))

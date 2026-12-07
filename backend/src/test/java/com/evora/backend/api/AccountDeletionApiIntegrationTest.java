@@ -142,6 +142,7 @@ class AccountDeletionApiIntegrationTest extends AbstractApiIntegrationTest {
                 .content("{\"batterySpecId\": \"%s\", \"nickname\": \"Zombie\"}".formatted(specId))));
         expectAccountDeleted(mvc.perform(get("/api/v1/journeys").header(HttpHeaders.AUTHORIZATION, token)));
         expectAccountDeleted(mvc.perform(get("/api/v1/charging-sessions").header(HttpHeaders.AUTHORIZATION, token)));
+        expectAccountDeleted(mvc.perform(get("/api/v1/sync/changes").header(HttpHeaders.AUTHORIZATION, token)));
         // Public shared catalogue endpoints ignore Authorization headers even from deleted accounts.
         mvc.perform(get("/api/v1/battery-specs").header(HttpHeaders.AUTHORIZATION, token)).andExpect(status().isOk());
         mvc.perform(get("/api/v1/stations?minLat=10&maxLat=11&minLon=70&maxLon=71")

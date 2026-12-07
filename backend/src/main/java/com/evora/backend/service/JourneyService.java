@@ -35,6 +35,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -51,7 +53,6 @@ public class JourneyService {
 
     private static final String JOURNEY = "Journey";
     private static final String ROUTE = "Journey route";
-    static final int MAX_WAYPOINTS_JSON_CHARS = 64 * 1024;
 
     /** Allowed status transitions. {@code COMPLETED} and {@code CANCELLED} are final. */
     private static final Map<JourneyStatus, Set<JourneyStatus>> TRANSITIONS = Map.of(
@@ -83,14 +84,22 @@ public class JourneyService {
 
     @Transactional(readOnly = true)
     public List<JourneyResponse> list(AuthenticatedUser user) {
-        return journeys.findAllByUserIdAndDeletedAtIsNullOrderByUpdatedAtDesc(user.id()).stream()
-                .map(JourneyResponse::from)
+        List<Journey> found = journeys.findAllByUserIdAndDeletedAtIsNullOrderByUpdatedAtDesc(user.id());
+        if (found.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> vehicleIds = found.stream().map(Journey::getVehicleId).collect(Collectors.toSet());
+        Map<UUID, Vehicle> vehicleMap = vehicles.findAllByUserIdAndIdIn(user.id(), vehicleIds).stream()
+                .collect(Collectors.toMap(Vehicle::getId, Function.identity()));
+        return found.stream()
+                .map(j -> JourneyResponse.from(j, vehicleMap.get(j.getVehicleId())))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public JourneyResponse get(AuthenticatedUser user, UUID journeyId) {
-        return JourneyResponse.from(owned(user, journeyId));
+        Journey journey = owned(user, journeyId);
+        return JourneyResponse.from(journey, vehicleForResponse(user, journey));
     }
 
     @Transactional
@@ -106,7 +115,7 @@ public class JourneyService {
                     Journey::getCreatePayloadHash,
                     payloadHash,
                     () -> journeys.existsById(id),
-                    JourneyResponse::from);
+                    existing -> JourneyResponse.from(existing, vehicleForResponse(user, existing)));
             if (replay.isPresent()) {
                 return replay.get();
             }
@@ -130,7 +139,7 @@ public class JourneyService {
         journey.setOfflineCreated(Boolean.TRUE.equals(request.offlineCreated()));
         journey.setClientUpdatedAt(request.clientUpdatedAt());
         journey.setCreatePayloadHash(payloadHash);
-        return IdempotentResult.created(JourneyResponse.from(journeys.saveAndFlush(journey)));
+        return IdempotentResult.created(JourneyResponse.from(journeys.saveAndFlush(journey), vehicle));
     }
 
     @Transactional
@@ -138,7 +147,8 @@ public class JourneyService {
         long expectedVersion = requireExpectedSyncVersion(request.expectedSyncVersion());
         syncStates.lockForUpdate(user.id());
         Journey journey = owned(user, journeyId);
-        checkSyncVersion("JOURNEY", expectedVersion, journey.getSyncVersion(), () -> JourneyResponse.from(journey));
+        checkSyncVersion("JOURNEY", expectedVersion, journey.getSyncVersion(),
+                () -> JourneyResponse.from(journey, vehicleForResponse(user, journey)));
         if (request.title() != null) {
             journey.setTitle(blankToNull(request.title()));
         }
@@ -161,7 +171,8 @@ public class JourneyService {
             journey.setClientUpdatedAt(request.clientUpdatedAt());
         }
         journey.setSyncVersion(journey.getSyncVersion() + 1);
-        return JourneyResponse.from(journeys.saveAndFlush(journey));
+        Journey saved = journeys.saveAndFlush(journey);
+        return JourneyResponse.from(saved, vehicleForResponse(user, saved));
     }
 
     /** Soft delete: the row becomes a tombstone so offline clients can learn about the deletion. */
@@ -170,7 +181,8 @@ public class JourneyService {
         long expectedVersion = requireExpectedSyncVersion(expectedSyncVersion);
         syncStates.lockForUpdate(user.id());
         Journey journey = owned(user, journeyId);
-        checkSyncVersion("JOURNEY", expectedVersion, journey.getSyncVersion(), () -> JourneyResponse.from(journey));
+        checkSyncVersion("JOURNEY", expectedVersion, journey.getSyncVersion(),
+                () -> JourneyResponse.from(journey, vehicleForResponse(user, journey)));
         journey.setDeletedAt(now());
         journey.setSyncVersion(journey.getSyncVersion() + 1);
         journeys.saveAndFlush(journey);
@@ -195,6 +207,7 @@ public class JourneyService {
             AuthenticatedUser user, UUID journeyId, CreateJourneyRouteRequest request) {
         syncStates.lockForUpdate(user.id());
         Journey journey = owned(user, journeyId);
+        String validatedWaypoints = WaypointValidator.validateAndSerialize(request.waypointsSummary());
         UUID id = request.id() != null ? request.id() : UUID.randomUUID();
         String payloadHash = IdempotencyHashing.forJourneyRoute(id, journeyId, request);
         if (request.id() != null) {
@@ -225,7 +238,7 @@ public class JourneyService {
         route.setEstimatedArrivalSocPct(request.estimatedArrivalSocPct());
         route.setPredictedChargingStops(request.predictedChargingStops() != null ? request.predictedChargingStops() : 0);
         route.setEncodedPolyline(blankToNull(request.encodedPolyline()));
-        route.setWaypointsSummaryJson(waypointsJson(request.waypointsSummary()));
+        route.setWaypointsSummaryJson(validatedWaypoints);
         route.setConfidenceLevel(request.confidenceLevel() != null ? request.confidenceLevel() : ConfidenceLevel.MEDIUM);
         route.setClientUpdatedAt(request.clientUpdatedAt());
         route.setCreatePayloadHash(payloadHash);
@@ -351,17 +364,7 @@ public class JourneyService {
         }
     }
 
-    private static String waypointsJson(JsonNode node) {
-        if (node == null || node.isNull()) {
-            return null;
-        }
-        if (!node.isObject() && !node.isArray()) {
-            throw new InvalidRequestException("waypointsSummary", "must be a JSON object or array");
-        }
-        String json = node.toString();
-        if (json.length() > MAX_WAYPOINTS_JSON_CHARS) {
-            throw new InvalidRequestException("waypointsSummary", "must be at most 64 KiB");
-        }
-        return json;
+    private Vehicle vehicleForResponse(AuthenticatedUser user, Journey journey) {
+        return vehicles.findByIdAndUserId(journey.getVehicleId(), user.id()).orElse(null);
     }
 }

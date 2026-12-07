@@ -242,17 +242,35 @@ class JourneyApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void routesAreVersionedAndExactlyOneIsSelected() throws Exception {
+    void targetArrivalBelowReserveWarnsWithoutMutatingJourney() throws Exception {
+        String belowReserve = journeyBody(vehicleId).replaceFirst(
+                "\"initialSocPct\": 82.5",
+                "\"initialSocPct\": 82.5, \"targetArrivalSocPct\": 10.0");
+        createJourney(ownerToken, belowReserve)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.targetArrivalSocPct").value(10.0))
+                .andExpect(jsonPath("$.vehicleMinReserveSocPct").value(15.0))
+                .andExpect(jsonPath("$.targetBelowReserveWarning").value(true));
+    }
+
+    @Test
+    void routesAreVersionedWithSchemaV1WaypointsAndExactlyOneIsSelected() throws Exception {
         String id = journeyId(createJourney(ownerToken, journeyBody(vehicleId)));
         String routes = "/api/v1/journeys/" + id + "/routes";
 
-        String first = routeId(mvc.perform(postJson(routes, ownerToken, routeBody(
-                        ", \"waypointsSummary\": {\"stops\": [{\"name\": \"Adimali\", \"chargeMinutes\": 20}]}")))
+        String validWaypoints = """
+                , "waypointsSummary": {"schemaVersion": 1, "waypoints": [
+                  {"sequence": 0, "type": "ORIGIN", "latitude": 9.931233, "longitude": 76.267304, "name": "Kochi"},
+                  {"sequence": 1, "type": "CHARGING_STOP", "latitude": 10.015, "longitude": 76.78, "name": "Adimali", "chargeDurationMinutes": 20},
+                  {"sequence": 2, "type": "DESTINATION", "latitude": 10.0889, "longitude": 77.0595, "name": "Munnar"}
+                ]}""";
+        String first = routeId(mvc.perform(postJson(routes, ownerToken, routeBody(validWaypoints)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.routeVersion").value(1))
                 .andExpect(jsonPath("$.selected").value(true))
                 .andExpect(jsonPath("$.confidenceLevel").value("MEDIUM"))
-                .andExpect(jsonPath("$.waypointsSummary.stops[0].name").value("Adimali")));
+                .andExpect(jsonPath("$.waypointsSummary.schemaVersion").value(1))
+                .andExpect(jsonPath("$.waypointsSummary.waypoints[1].name").value("Adimali")));
         String second = routeId(mvc.perform(postJson(routes, ownerToken, routeBody(", \"selected\": false")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.routeVersion").value(2))
@@ -285,6 +303,13 @@ class JourneyApiIntegrationTest extends AbstractApiIntegrationTest {
         mvc.perform(postJson(routes, ownerToken, routeBody(", \"waypointsSummary\": \"just text\"")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("waypointsSummary"));
+        mvc.perform(postJson(routes, ownerToken, routeBody("""
+                        , "waypointsSummary": {"schemaVersion": 99, "waypoints": [
+                          {"sequence": 0, "type": "ORIGIN", "latitude": 10, "longitude": 76},
+                          {"sequence": 1, "type": "DESTINATION", "latitude": 11, "longitude": 77}
+                        ]}""")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("waypointsSummary.schemaVersion"));
         mvc.perform(postJson(routes, ownerToken, routeBody("")
                 .replace("\"totalDistanceKm\": 128.4", "\"totalDistanceKm\": -1")))
                 .andExpect(status().isBadRequest())

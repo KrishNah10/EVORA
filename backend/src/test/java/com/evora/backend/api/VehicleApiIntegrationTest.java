@@ -16,6 +16,7 @@ import com.evora.backend.repository.VehicleBatterySpecRepository;
 import com.evora.backend.support.AbstractApiIntegrationTest;
 import com.evora.backend.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -311,6 +312,36 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
         mvc.perform(post("/api/v1/battery-specs").header(HttpHeaders.AUTHORIZATION, ownerToken)
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isMethodNotAllowed());
+    }
+
+    @Test
+    void concurrentDuplicateClientIdCreatesSerializeCleanly() throws Exception {
+        UUID clientId = UUID.randomUUID();
+        String body = "{\"id\": \"%s\", \"batterySpecId\": \"%s\", \"nickname\": \"RaceEV\"}".formatted(clientId, specId);
+        // Ensure user profile exists before parallel calls race on client ID create.
+        mvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, ownerToken)).andExpect(status().isOk());
+
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var go = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var f1 = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return createVehicle(ownerToken, body).andReturn().getResponse().getStatus();
+            });
+            var f2 = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return createVehicle(ownerToken, body).andReturn().getResponse().getStatus();
+            });
+            assertThat(ready.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            assertThat(List.of(
+                    f1.get(5, java.util.concurrent.TimeUnit.SECONDS),
+                    f2.get(5, java.util.concurrent.TimeUnit.SECONDS))).containsExactlyInAnyOrder(201, 200);
+        }
+        assertThat(DATABASE.jdbc().queryForObject(
+                "SELECT count(*) FROM evora.vehicles WHERE id = ?", Long.class, clientId)).isEqualTo(1L);
     }
 
     private String minimal(String nickname) {
