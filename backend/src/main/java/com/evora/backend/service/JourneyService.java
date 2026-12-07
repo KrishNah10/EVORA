@@ -1,5 +1,10 @@
 package com.evora.backend.service;
 
+import static com.evora.backend.service.RequestValues.blankToNull;
+import static com.evora.backend.service.RequestValues.coordinate;
+import static com.evora.backend.service.RequestValues.now;
+import static com.evora.backend.service.RequestValues.observed;
+
 import com.evora.backend.config.DatabaseBacked;
 import com.evora.backend.dto.journey.CreateJourneyRequest;
 import com.evora.backend.dto.journey.CreateJourneyRouteRequest;
@@ -18,11 +23,7 @@ import com.evora.backend.repository.JourneyRepository;
 import com.evora.backend.repository.JourneyRouteRepository;
 import com.evora.backend.repository.VehicleRepository;
 import com.evora.backend.security.AuthenticatedUser;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -45,8 +46,6 @@ public class JourneyService {
     private static final String JOURNEY = "Journey";
     private static final String ROUTE = "Journey route";
     static final int MAX_WAYPOINTS_JSON_CHARS = 64 * 1024;
-    /** Tolerated client clock skew for timestamps observed on the device. */
-    private static final Duration CLOCK_SKEW = Duration.ofMinutes(5);
 
     /** Allowed status transitions. {@code COMPLETED} and {@code CANCELLED} are final. */
     private static final Map<JourneyStatus, Set<JourneyStatus>> TRANSITIONS = Map.of(
@@ -294,13 +293,6 @@ public class JourneyService {
         }
     }
 
-    private static Instant observed(String field, Instant value) {
-        if (value.isAfter(Instant.now().plus(CLOCK_SKEW))) {
-            throw new InvalidRequestException(field, "must not be in the future");
-        }
-        return value.truncatedTo(ChronoUnit.MICROS);
-    }
-
     private static String waypointsJson(JsonNode node) {
         if (node == null || node.isNull()) {
             return null;
@@ -313,17 +305,5 @@ public class JourneyService {
             throw new InvalidRequestException("waypointsSummary", "must be at most 64 KiB");
         }
         return json;
-    }
-
-    private static BigDecimal coordinate(BigDecimal value) {
-        return value.setScale(6, RoundingMode.HALF_UP);
-    }
-
-    private static Instant now() {
-        return Instant.now().truncatedTo(ChronoUnit.MICROS);
-    }
-
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.strip();
     }
 }
