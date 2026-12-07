@@ -1,7 +1,7 @@
 # EVORA — Phase 3 Final Handover (Authentication, Core REST APIs, Catalogue, Account Deletion)
 
 **Date:** 2026-12-07 · **Prepared for:** Krishna (project owner) · **`main` at writing:** `91b8b67` (PR #11 merge)
-· **Work branch:** `feature/phase3-completion` · **Final status:** **BLOCKED** on owner approvals (§2, §18)
+· **Work branch:** `feature/phase3-completion` (commit `10c5cb9`, PR #12) · **Final status:** **BLOCKED** on owner approvals (§2, §18)
 
 ---
 
@@ -52,7 +52,7 @@ prompt, reproduced at the end of this report) still has three open items that ne
 | PR #10 (charging sessions, battery readings) | Merged into `feature/phase3-stations-journeys` as `3a03d8b` (2026-12-07 16:17:15 UTC) |
 | PR #9 (stations, journeys, routes) | Merged into `main` as `356c6aa` (16:17:41 UTC), after #10, so it carried #10 in. `main`'s tree equals PR #10's head `528ec08` |
 | PR #11 (verification tests and first handover) | Merged by the owner into `main` as `91b8b675ab18ddcbf2e2cf9b0ae4d8b9678890b7` (16:42:50 UTC). Base `main`, head `chore/phase3-verification` |
-| This work | Branch `feature/phase3-completion` from `91b8b67`. Opened as a new PR to `main` |
+| This work | Branch `feature/phase3-completion` from `91b8b67`: commit `10c5cb9`, plus this report's evidence update. **PR #12** to `main`, open; awaiting the owner's review and merge (O1) |
 | Destructive Git operations | **None.** No force-push, rebase of shared history, branch deletion or agent-side merge |
 
 ## 4. Final `main` commit hash
@@ -255,7 +255,7 @@ Behaviour:
 | Command | Result |
 |---|---|
 | `backend> .\mvnw.cmd -B clean verify` (JDK 25.0.5, Docker running, 2026-12-07, after all changes) | **Exit 0 — 153 tests, 0 failures, 0 errors, 0 skipped** |
-| `backend> powershell -ExecutionPolicy Bypass -File e2e\Run-Phase3E2E.ps1` (live) | **51/51 flow checks, 20/20 deletion checks**; both clients exit 0; Flyway `1:true … 7:true`; 30 `V7` rows; 2 tombstones; 0 password-like columns; 0 token or password log lines; 0 `ERROR` log lines |
+| `powershell -ExecutionPolicy Bypass -File backend\e2e\Run-Phase3E2E.ps1` (live; committed harness, run from a folder outside the repository so no `.env` was read) | **Exit 0 — 51/51 flow checks, 20/20 deletion checks**; both clients exit 0; Flyway `1:true … 7:true`; 30 `V7` rows; 2 tombstones; 0 password-like columns; 0 token or password log lines; 0 `ERROR` log lines |
 
 Per suite:
 - **API:** `ApiSecurityIntegrationTest` 17, `ApiErrorHandlingIntegrationTest` 4, `ProfileApiIntegrationTest` 4,
@@ -297,13 +297,13 @@ The workflow `.github/workflows/ci.yml` has two jobs:
 | PR #11 (run 47868675508) | Backend pass (37 s), Frontend pass (26 s) |
 | `main` after merging PR #11 (run 47869841126) | success |
 | `main` after merging PR #9 (run 47864641519) | success |
-| Phase 3 completion PR | Recorded in the PR itself; see the follow-up note at the end of this report |
+| PR #12, commit `10c5cb9` (run 47883428710) | Backend **pass** (38 s), Frontend **pass** (30 s) |
 
 ## 16. Supabase dependency status
 
 - **Code and configuration:** no source, configuration, `pom.xml` or workflow references Supabase
   (`git grep -i supabase` outside documentation: 0 matches).
-- **Startup without Supabase:** the API starts and passes the live run with no `SUPABASE_*` variable present.
+- **Startup without Supabase:** the API started and passed the live run with no `.env` file and no `SUPABASE_*` variable present (committed harness, run outside the repository).
 - **Local `.env`:** the six unused `SUPABASE_*` lines and two Supabase comments were removed from `backend/.env`.
   - They were moved to `backend/.env.supabase-removed-20261207.bak`, which `.gitignore` excludes and which was
     not committed.
