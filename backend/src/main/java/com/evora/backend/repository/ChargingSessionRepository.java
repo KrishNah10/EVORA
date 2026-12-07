@@ -15,7 +15,14 @@ public interface ChargingSessionRepository extends Repository<ChargingSession, U
 
     List<ChargingSession> findAllByUserIdAndDeletedAtIsNullOrderByStartedAtDesc(UUID userId);
 
+    /** Most recent first; sessions not started yet (no {@code startedAt}) come first, newest created first. */
+    List<ChargingSession> findAllByUserIdAndDeletedAtIsNullOrderByStartedAtDescCreatedAtDesc(UUID userId);
+
     List<ChargingSession> findAllByUserIdAndJourneyIdAndDeletedAtIsNullOrderByStartedAtAsc(UUID userId, UUID journeyId);
+
+    /** Chronological stops of one journey; sessions not started yet come last. */
+    List<ChargingSession> findAllByUserIdAndJourneyIdAndDeletedAtIsNullOrderByStartedAtAscCreatedAtAsc(
+            UUID userId, UUID journeyId);
 
     <S extends ChargingSession> S save(S session);
 
