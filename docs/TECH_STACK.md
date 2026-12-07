@@ -29,5 +29,7 @@
 ### 2.3 Database & Auth: Keycloak + PostgreSQL 17 + Flyway
 - **Keycloak** manages credentials and issues tokens; `evora.user_profiles.id` is the Keycloak user id (token `sub`), and the database stores no passwords or auth secrets.
 - The `evora` schema remains private behind the Spring Boot API; `PUBLIC` has no access.
-- **Flyway** manages `evora.*` schema DDL incrementally (`V1` creates the `evora` schema; `V2`–`V5` establish the 9-entity domain model).
-- Local development uses **Docker PostgreSQL 17** (`postgres:17-alpine`) and **Keycloak** configured in `backend/compose.yaml`, with credentials supplied via gitignored `backend/.env`.
+- **Flyway** manages `evora.*` schema DDL incrementally (`V1` creates the `evora` schema; `V2`–`V5` establish the 9-entity domain model; `V6` adds catalogue provenance, account-deletion tombstones and per-owner VIN uniqueness; `V7` seeds the verified Tata Motors / Mahindra battery-spec catalogue). Reference data is added only through new migrations.
+- Local development uses **Docker PostgreSQL 17** (`postgres:17-alpine`) and **Keycloak 26.8.2** configured in `backend/compose.yaml`, with credentials supplied via gitignored `backend/.env`. No `SUPABASE_*` variable is read or kept.
+- Account deletion uses Keycloak's built-in `delete_account` required action (application-initiated); the API never holds a Keycloak admin credential.
+- Keycloak runs in `start-dev` mode locally only. A production Keycloak (`start`, TLS, real database, hostname) is part of the deferred hosting decision.

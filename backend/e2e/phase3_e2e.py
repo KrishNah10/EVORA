@@ -1,0 +1,321 @@
+"""Phase 3 live end-to-end check: real Keycloak browser flows -> real EVORA API -> throwaway PostgreSQL 17.
+
+Registration and login go through Keycloak's own HTML forms (authorization code + PKCE, exactly what the
+mobile app will use); no admin API and no password grant. Passwords are random and never printed.
+Usage: python -I phase3_e2e.py <keycloak_base> <api_base> <spec_id> <station_id> <connector_id>
+"""
+import base64
+import hashlib
+import html
+import http.cookiejar
+import json
+import re
+import secrets
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from datetime import datetime, timedelta, timezone
+
+KC, API, SPEC_ID, STATION_ID, CONNECTOR_ID = sys.argv[1:6]
+REALM = KC + "/realms/evora/protocol/openid-connect"
+REDIRECT = "evora://callback"
+RESULTS = []
+
+
+def check(name, ok, detail=""):
+    RESULTS.append(("PASS" if ok else "FAIL", name, detail))
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def browser():
+    # Keycloak 26 marks its login cookies Secure; browsers still send them to http://localhost (a secure
+    # context), so the jar must too.
+    policy = http.cookiejar.DefaultCookiePolicy(secure_protocols=("https", "wss", "http"))
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar(policy)), NoRedirect())
+
+
+def call(opener, url, data=None, headers=None, method=None):
+    body = None
+    if isinstance(data, dict):
+        body = urllib.parse.urlencode(data).encode()
+    elif isinstance(data, (bytes, str)):
+        body = data.encode() if isinstance(data, str) else data
+    req = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
+    try:
+        with opener.open(req, timeout=30) as r:
+            return r.status, dict(r.headers), r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read().decode()
+
+
+def follow(opener, url, data=None):
+    """Follows http(s) redirects; stops at the app's evora:// redirect."""
+    status, headers, body = call(opener, url, data)
+    while status in (301, 302, 303) and headers.get("Location", "").startswith("http"):
+        status, headers, body = call(opener, urllib.parse.urljoin(url, headers["Location"]))
+    return status, headers, body
+
+
+def form_action(page, form_id):
+    for tag in re.findall(r"<form[^>]*>", page):
+        if f'id="{form_id}"' in tag:
+            return html.unescape(re.search(r'action="([^"]+)"', tag).group(1))
+    return None
+
+
+def pkce():
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    return verifier, challenge
+
+
+def auth_query(challenge, state):
+    return urllib.parse.urlencode({"client_id": "evora-mobile", "redirect_uri": REDIRECT, "response_type": "code",
+                                   "scope": "openid", "code_challenge": challenge, "code_challenge_method": "S256",
+                                   "state": state})
+
+
+def code_from(headers, state):
+    location = headers.get("Location", "")
+    if not location.startswith(REDIRECT):
+        return None
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(location).query)
+    return query["code"][0] if query.get("state", [None])[0] == state else None
+
+
+def exchange(code, verifier):
+    status, _, body = call(browser(), REALM + "/token", {"grant_type": "authorization_code", "code": code,
+                                                        "redirect_uri": REDIRECT, "client_id": "evora-mobile",
+                                                        "code_verifier": verifier})
+    return status, json.loads(body)
+
+
+def claims(jwt):
+    def part(p):
+        return json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+    head, payload, _ = jwt.split(".")
+    return part(head), part(payload)
+
+
+def register(email, password):
+    """Registers through the hosted form; returns tokens or None."""
+    verifier, challenge = pkce()
+    state = secrets.token_urlsafe(12)
+    b = browser()
+    status, _, page = follow(b, REALM + "/registrations?" + auth_query(challenge, state))
+    action = form_action(page, "kc-register-form")
+    if status != 200 or not action:
+        return None, f"no registration form (status {status})"
+    fields = {"email": email, "firstName": "Asha", "lastName": "Rao", "password": password, "password-confirm": password}
+    status, headers, page = call(b, action, fields)
+    code = code_from(headers, state)
+    if not code:
+        error = re.search(r'(?s)class="[^"]*(?:kc-feedback-text|pf-m-error|input-error)[^"]*"[^>]*>(.*?)<', page)
+        return None, "rejected: " + (html.unescape(error.group(1)).strip() if error else f"status {status}")
+    status, tokens = exchange(code, verifier)
+    return (tokens if status == 200 else None), f"token status {status}"
+
+
+def login(email, password):
+    verifier, challenge = pkce()
+    state = secrets.token_urlsafe(12)
+    b = browser()
+    status, _, page = follow(b, REALM + "/auth?" + auth_query(challenge, state))
+    action = form_action(page, "kc-form-login")
+    status, headers, page = call(b, action, {"username": email, "password": password, "credentialId": ""})
+    code = code_from(headers, state)
+    if not code:
+        return None, "invalid" if "Invalid username or password" in page else f"status {status}"
+    status, tokens = exchange(code, verifier)
+    return (tokens if status == 200 else None), f"token status {status}"
+
+
+def api(token, method, path, payload=None):
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload)
+    status, h, body = call(urllib.request.build_opener(), API + path, data, headers, method)
+    try:
+        parsed = json.loads(body) if body else None
+    except ValueError:
+        parsed = body
+    return status, parsed, h
+
+
+def iso(dt):
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def main():
+    now = datetime.now(timezone.utc)
+    alice, bob = f"asha.{uuid.uuid4().hex[:8]}@example.test", f"ravi.{uuid.uuid4().hex[:8]}@example.test"
+    alice_pw, bob_pw = secrets.token_urlsafe(18), secrets.token_urlsafe(18)
+
+    # --- Registration and login (Keycloak) ---
+    tokens, detail = register(f"weak.{uuid.uuid4().hex[:8]}@example.test", "short1")
+    check("registration rejects a password below the 12-character policy", tokens is None, detail)
+    tokens, detail = register(alice, alice_pw)
+    check("registration through the hosted form issues tokens (code + PKCE)", tokens is not None, detail)
+    if not tokens:
+        return
+    head, access = claims(tokens["access_token"])
+    check("access token: RS256, aud contains evora-api, UUID sub, 300 s lifetime",
+          head["alg"] == "RS256" and "evora-api" in (access["aud"] if isinstance(access["aud"], list) else [access["aud"]])
+          and re.fullmatch(r"[0-9a-f-]{36}", access["sub"]) is not None and access["exp"] - access["iat"] == 300,
+          f"alg={head['alg']} aud={access['aud']} lifetime={access['exp'] - access['iat']}s")
+    dup, detail = register(alice, secrets.token_urlsafe(18))
+    check("registering an existing email is refused", dup is None, detail)
+    bad, detail = login(alice, "wrong-" + secrets.token_urlsafe(10))
+    check("login with a wrong password is refused", bad is None and detail == "invalid", detail)
+    good, detail = login(alice, alice_pw)
+    check("login with the right password issues tokens", good is not None, detail)
+    token = good["access_token"]
+    bob_tokens, detail = register(bob, bob_pw)
+    check("second user registers", bob_tokens is not None, detail)
+    bob_token = bob_tokens["access_token"]
+
+    # --- Authentication on the API ---
+    status, _, h = api(None, "GET", "/api/v1/me")
+    check("no token -> 401 with WWW-Authenticate: Bearer", status == 401 and h.get("WWW-Authenticate", "").startswith("Bearer"), str(status))
+    tampered = token[:-4] + ("AAAA" if not token.endswith("AAAA") else "BBBB")
+    check("tampered token -> 401", api(tampered, "GET", "/api/v1/me")[0] == 401)
+    check("ID token is not accepted as an access token", api(good["id_token"], "GET", "/api/v1/me")[0] == 401)
+
+    # --- Profile ---
+    status, me, _ = api(token, "GET", "/api/v1/me")
+    check("GET /me provisions the profile; id is the token sub", status == 200 and me["id"] == claims(token)[1]["sub"], f"{status}")
+    check("profile exposes no credential fields", not any(k for k in me if re.search("pass|hash|secret|token", k, re.I)), ",".join(me))
+    status, me, _ = api(token, "PATCH", "/api/v1/me", {"displayName": "Asha R"})
+    check("PATCH /me updates the display name", status == 200 and me["displayName"] == "Asha R", str(status))
+    check("PATCH /me validates input", api(token, "PATCH", "/api/v1/me", {"displayName": "x" * 500})[0] == 400)
+
+    # --- Vehicles ---
+    status, specs, _ = api(token, "GET", "/api/v1/battery-specs")
+    check("battery-spec catalog lists the test-only spec", status == 200 and any(s["id"] == SPEC_ID for s in specs), f"{len(specs)} specs")
+    status, vehicle, h = api(token, "POST", "/api/v1/vehicles", {"batterySpecId": SPEC_ID, "nickname": "Nexon", "registrationNumber": "KA01AB1234"})
+    check("create vehicle -> 201 + Location, first vehicle is default", status == 201 and vehicle["defaultVehicle"] and h.get("Location", "").endswith(vehicle["id"]), str(status))
+    vid = vehicle["id"]
+    check("list / get vehicle", api(token, "GET", "/api/v1/vehicles")[0] == 200 and api(token, "GET", f"/api/v1/vehicles/{vid}")[0] == 200)
+    status, vehicle, _ = api(token, "PATCH", f"/api/v1/vehicles/{vid}", {"minReserveSocPct": 15})
+    check("update vehicle", status == 200 and vehicle["minReserveSocPct"] == 15, str(status))
+    check("unknown vehicle id -> 404", api(token, "GET", f"/api/v1/vehicles/{uuid.uuid4()}")[0] == 404)
+    check("malformed vehicle id -> 400", api(token, "GET", "/api/v1/vehicles/not-a-uuid")[0] == 400)
+
+    # --- Stations ---
+    status, found, _ = api(token, "GET", "/api/v1/stations?minLat=12.5&maxLat=13.5&minLon=77&maxLon=78&connectorType=CCS2")
+    check("station search finds the test-only station with its connectors",
+          status == 200 and [s["id"] for s in found["stations"]] == [STATION_ID] and len(found["stations"][0]["connectors"]) == 1, str(status))
+    check("station detail", api(token, "GET", f"/api/v1/stations/{STATION_ID}")[0] == 200)
+    check("oversized search box -> 400", api(token, "GET", "/api/v1/stations?minLat=10&maxLat=13&minLon=77&maxLon=78")[0] == 400)
+
+    # --- Journeys and routes ---
+    status, journey, _ = api(token, "POST", "/api/v1/journeys", {
+        "vehicleId": vid, "originName": "Bengaluru", "originLatitude": 12.9716, "originLongitude": 77.5946,
+        "destinationName": "Mysuru", "destinationLatitude": 12.2958, "destinationLongitude": 76.6394, "initialSocPct": 92})
+    check("create journey (target SoC defaults to vehicle reserve)", status == 201 and journey["targetArrivalSocPct"] == 15, str(status))
+    jid = journey["id"]
+    status, route, _ = api(token, "POST", f"/api/v1/journeys/{jid}/routes", {
+        "routeSource": "ONLINE_PLANNER", "totalDistanceKm": 145.2, "estimatedDurationMinutes": 180,
+        "estimatedEnergyKwh": 21.3, "estimatedArrivalSocPct": 38, "waypointsSummary": [{"name": "Mandya"}]})
+    check("first route is version 1 and selected", status == 201 and route["routeVersion"] == 1 and route["selected"], str(status))
+    status, route2, _ = api(token, "POST", f"/api/v1/journeys/{jid}/routes", {
+        "routeSource": "OFFLINE_CACHE", "totalDistanceKm": 150, "estimatedDurationMinutes": 190,
+        "estimatedEnergyKwh": 22, "estimatedArrivalSocPct": 35})
+    api(token, "POST", f"/api/v1/journeys/{jid}/routes/{route2['id']}/select")
+    status, routes, _ = api(token, "GET", f"/api/v1/journeys/{jid}/routes")
+    check("selecting route 2 leaves exactly one selected route", [r["selected"] for r in routes] == [False, True], str([r["selected"] for r in routes]))
+    status, journey, _ = api(token, "PATCH", f"/api/v1/journeys/{jid}", {"journeyStatus": "ACTIVE"})
+    check("journey PLANNED -> ACTIVE stamps the start time", status == 200 and journey["actualStartedAt"], str(status))
+    check("journey ACTIVE -> PLANNED is refused", api(token, "PATCH", f"/api/v1/journeys/{jid}", {"journeyStatus": "PLANNED"})[0] == 400)
+
+    # --- Charging sessions ---
+    status, session, _ = api(token, "POST", "/api/v1/charging-sessions", {
+        "vehicleId": vid, "journeyId": jid, "stationId": STATION_ID, "connectorId": CONNECTOR_ID,
+        "dataSource": "MANUAL", "sessionStatus": "IN_PROGRESS", "startSocPct": 22})
+    check("live session: IN_PROGRESS stamps startedAt", status == 201 and session["startedAt"], str(status))
+    sid = session["id"]
+    check("IN_PROGRESS -> PLANNED is refused", api(token, "PATCH", f"/api/v1/charging-sessions/{sid}", {"sessionStatus": "PLANNED"})[0] == 400)
+    status, session, _ = api(token, "PATCH", f"/api/v1/charging-sessions/{sid}", {"sessionStatus": "COMPLETED", "endSocPct": 80, "energyDeliveredKwh": 24.4})
+    check("IN_PROGRESS -> COMPLETED stamps endedAt", status == 200 and session["endedAt"], str(status))
+    status, session, _ = api(token, "PATCH", f"/api/v1/charging-sessions/{sid}", {"totalCostInr": 512.4, "dataSource": "CPO_RECEIPT"})
+    check("late receipt correction after completion", status == 200 and session["totalCostInr"] == 512.4 and session["syncVersion"] == 3, str(status))
+    started = now - timedelta(hours=5)
+    status, logged, _ = api(token, "POST", "/api/v1/charging-sessions", {
+        "vehicleId": vid, "dataSource": "MANUAL", "sessionStatus": "COMPLETED", "adHocLocationName": "Home wall box",
+        "startedAt": iso(started), "endedAt": iso(started + timedelta(hours=2))})
+    check("session logged afterwards keeps the phone's times", status == 201 and logged["startedAt"] == iso(started), f"{status} {logged.get('startedAt') if isinstance(logged, dict) else ''}")
+    check("delete session -> 204, then 404", api(token, "DELETE", f"/api/v1/charging-sessions/{logged['id']}")[0] == 204
+          and api(token, "GET", f"/api/v1/charging-sessions/{logged['id']}")[0] == 404)
+    status, sessions, _ = api(token, "GET", "/api/v1/charging-sessions")
+    check("deleted session no longer listed", status == 200 and [s["id"] for s in sessions] == [sid], str(len(sessions)))
+
+    # --- Battery readings ---
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    batch = [{"id": first, "vehicleId": vid, "journeyId": jid, "journeyRouteId": route2["id"], "recordedAt": iso(now - timedelta(minutes=30)),
+              "dataSource": "MANUAL", "socPct": 70, "latitude": 12.5, "longitude": 76.9},
+             {"id": second, "vehicleId": vid, "journeyId": jid, "recordedAt": iso(now - timedelta(minutes=10)), "dataSource": "MANUAL", "socPct": 61.5}]
+    status, result, _ = api(token, "POST", "/api/v1/battery-records", {"records": batch})
+    check("batch upload -> 201, created 2", status == 201 and result["created"] == 2, str(status))
+    status, result, _ = api(token, "POST", "/api/v1/battery-records", {"records": batch + [{"vehicleId": vid, "recordedAt": iso(now), "dataSource": "MANUAL", "socPct": 60}]})
+    check("retried upload adds only the new reading", status == 201 and result["created"] == 1 and len(result["records"]) == 3, str(status))
+    status, page, _ = api(token, "GET", f"/api/v1/battery-records?vehicleId={vid}")
+    check("vehicle readings (default 7-day window), oldest first", status == 200 and [r["socPct"] for r in page["records"]] == [70, 61.5, 60], str([r["socPct"] for r in page["records"]]))
+    status, page, _ = api(token, "GET", f"/api/v1/battery-records?journeyId={jid}")
+    check("journey readings", status == 200 and len(page["records"]) == 2, str(status))
+    status, latest, _ = api(token, "GET", f"/api/v1/battery-records/latest?vehicleId={vid}")
+    check("latest reading", status == 200 and latest["socPct"] == 60, str(status))
+    check("readings cannot be deleted (405)", api(token, "DELETE", f"/api/v1/battery-records/{first}")[0] == 405)
+    too_many = [{"vehicleId": vid, "recordedAt": iso(now), "dataSource": "MANUAL", "socPct": 50}] * 501
+    check("501 readings -> 400", api(token, "POST", "/api/v1/battery-records", {"records": too_many})[0] == 400)
+
+    # --- Cross-user isolation (Ravi against Asha's data) ---
+    check("other user's vehicle / journey / route / session / reading -> 404",
+          all(api(bob_token, "GET", p)[0] == 404 for p in (f"/api/v1/vehicles/{vid}", f"/api/v1/journeys/{jid}",
+              f"/api/v1/journeys/{jid}/routes/{route['id']}", f"/api/v1/charging-sessions/{sid}", f"/api/v1/battery-records/{first}")))
+    check("other user's PATCH / DELETE -> 404",
+          api(bob_token, "PATCH", f"/api/v1/charging-sessions/{sid}", {"totalCostInr": 1})[0] == 404
+          and api(bob_token, "DELETE", f"/api/v1/vehicles/{vid}")[0] == 404)
+    check("other user's ids in a request body -> 400",
+          api(bob_token, "POST", "/api/v1/charging-sessions", {"vehicleId": vid, "dataSource": "MANUAL"})[0] == 400
+          and api(bob_token, "POST", "/api/v1/battery-records", {"records": [{"vehicleId": vid, "recordedAt": iso(now), "dataSource": "MANUAL", "socPct": 1}]})[0] == 400)
+    check("filters on another user's vehicle / journey return nothing",
+          api(bob_token, "GET", f"/api/v1/battery-records?vehicleId={vid}")[1]["records"] == []
+          and api(bob_token, "GET", f"/api/v1/battery-records?journeyId={jid}")[1]["records"] == []
+          and api(bob_token, "GET", f"/api/v1/charging-sessions?journeyId={jid}")[1] == []
+          and api(bob_token, "GET", f"/api/v1/battery-records/latest?vehicleId={vid}")[0] == 404)
+    status, ravi_vehicle, _ = api(bob_token, "POST", "/api/v1/vehicles", {"batterySpecId": SPEC_ID, "nickname": "Ravi EV"})
+    check("reusing another user's client id -> 409, their reading untouched",
+          api(bob_token, "POST", "/api/v1/battery-records", {"records": [{"id": first, "vehicleId": ravi_vehicle["id"], "recordedAt": iso(now), "dataSource": "MANUAL", "socPct": 1}]})[0] == 409
+          and api(token, "GET", f"/api/v1/battery-records/{first}")[1]["socPct"] == 70)
+
+    # --- Vehicle soft delete ---
+    check("delete vehicle -> 204, then 404", api(token, "DELETE", f"/api/v1/vehicles/{vid}")[0] == 204 and api(token, "GET", f"/api/v1/vehicles/{vid}")[0] == 404)
+
+    # --- Logout ---
+    status, _, _ = call(browser(), REALM + "/logout", {"client_id": "evora-mobile", "refresh_token": good["refresh_token"]})
+    check("logout (end session with the refresh token) -> 204", status == 204, str(status))
+    status, _, body = call(browser(), REALM + "/token", {"grant_type": "refresh_token", "client_id": "evora-mobile", "refresh_token": good["refresh_token"]})
+    check("refresh token is unusable after logout", status == 400 and "invalid_grant" in body, str(status))
+    status = api(token, "GET", "/api/v1/me")[0]
+    check("OBSERVATION: an access token issued before logout is still accepted until it expires (<= 300 s; stateless API)", status == 200, str(status))
+
+    print(json.dumps({"session": sid, "logged": logged["id"], "user": claims(token)[1]["sub"]}))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        for outcome, name, detail in RESULTS:
+            print(f"{outcome} {name}" + (f" :: {detail}" if detail else ""))
+        print(f"TOTAL {len(RESULTS)} PASS {sum(r[0] == 'PASS' for r in RESULTS)} FAIL {sum(r[0] == 'FAIL' for r in RESULTS)}")

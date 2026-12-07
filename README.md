@@ -15,7 +15,7 @@
   <img alt="React Native 0.88" src="https://img.shields.io/badge/React_Native-0.88-080A08?style=for-the-badge&logo=react&logoColor=B7FF00">
   <img alt="Expo SDK 58" src="https://img.shields.io/badge/Expo-SDK_58-080A08?style=for-the-badge&logo=expo&logoColor=B7FF00">
   <img alt="TypeScript 6" src="https://img.shields.io/badge/TypeScript-6-080A08?style=for-the-badge&logo=typescript&logoColor=B7FF00">
-  <img alt="Flyway" src="https://img.shields.io/badge/Flyway-V1--V5-080A08?style=for-the-badge&logo=flyway&logoColor=B7FF00">
+  <img alt="Flyway" src="https://img.shields.io/badge/Flyway-V1--V7-080A08?style=for-the-badge&logo=flyway&logoColor=B7FF00">
 </p>
 
 <p align="center">
@@ -50,30 +50,30 @@ Most navigation apps treat an EV like a petrol car with a smaller tank and assum
 
 ## 📍 Project Status
 
-> EVORA is being built in **phase-gated** steps; nothing is marked done until it is verified. The current milestone is **Phase 3, in progress**.
+> EVORA is being built in **phase-gated** steps; nothing is marked done until it is verified. Phase 3 is **implemented and verified**, but not yet closed: the owner still has to merge it and approve migrating the local development database. Those actions are listed in the [Phase 3 handover](docs/PHASE_3_HANDOVER.md). Phase 4 has not started.
 
 | Phase | Scope | Status |
 |---|---|---|
 | **0** | Repository, product scope, architecture decisions | ✅ Done |
 | **1** | Spring Boot backend foundation · Docker PostgreSQL 17 · EVORA design system (mobile) | ✅ Done |
 | **2** | 9-table domain schema · Flyway `V1`–`V5` · JPA entities and repositories · integration tests | ✅ Done ¹ |
-| **3** | Keycloak (OpenID Connect) token validation · owner-scoped REST APIs | 🚧 APIs verified; 2 items blocked ² |
+| **3** | Keycloak (OpenID Connect) token validation · owner-scoped REST APIs · verified battery-spec catalogue · account deletion | 🟢 Implemented and verified; owner actions pending ² |
 | **4** | Offline SQLite sync · mobile ↔ API integration | ⏳ Planned |
 | **5** | Battery intelligence · telemetry · agentic recommendations | ⏳ Planned |
 | **6** | End-to-end verification and production hardening | ⏳ Planned |
 
-<sub>² Auth, profile, vehicle, battery-spec, station-discovery, journey/route, charging-session and battery-reading APIs are built and tested (126 tests plus a live Keycloak end-to-end run). Battery-spec seed data and account deletion are waiting on owner decisions; see the [Phase 3 handover](docs/PHASE_3_HANDOVER.md).</sub>
+<sub>² Auth, profile, vehicle, battery-spec, station-discovery, journey/route, charging-session, battery-reading and account-deletion APIs are built and tested: 153 automated tests, plus a live run against real Keycloak (51/51 flow checks, 20/20 deletion checks). Flyway `V7` seeds 30 verified Tata Motors and Mahindra battery specs with their sources. Owner actions still open (merging, migrating the local development database to `V7`, removing a leftover container): see the [Phase 3 handover](docs/PHASE_3_HANDOVER.md).</sub>
 
 <sub>¹ Phase 2 originally targeted Supabase. EVORA has since moved to self-hosted PostgreSQL 17 and Keycloak; the schema is unchanged. Where production runs is still to be decided.</sub>
 
 ### What exists today
 
-- ✅ **Backend:** Spring Boot 4.2 on Java 25. It has a health API, `dev` / `local` profiles, Flyway migrations for the full domain, 9 JPA entities, and 9 repositories. User-owned repositories can **only** read the requesting user's rows.
-- ✅ **Database:** 9 tables in a private `evora` schema on PostgreSQL 17 (Docker). Composite foreign keys make cross-user references impossible, and deleting a user profile cascades through all of that user's data.
+- ✅ **Backend:** Spring Boot 4.2 on Java 25. It has a health API, `dev` / `local` profiles, Flyway migrations for the full domain, 11 JPA entities, and 11 repositories. User-owned repositories can **only** read the requesting user's rows.
+- ✅ **Database:** 11 tables in a private `evora` schema on PostgreSQL 17 (Docker). Composite foreign keys make cross-user references impossible, and deleting a user profile cascades through all of that user's data.
 - ✅ **Sign-in:** a local Keycloak realm (`evora`) for registration and login; the mobile client uses the authorization code flow with PKCE.
 - ✅ **Mobile:** an Expo + TypeScript app with the EVORA design system (tokens, `AppButton`, `AppCard`, `AppBadge`, `AppText`) and a status screen.
-- ✅ **API (Phase 3):** Keycloak access-token validation, `/api/v1/me`, owner-scoped vehicle CRUD, battery-spec catalog, charging-station search, journeys with status lifecycle and versioned route snapshots, charging sessions, batched battery readings with safe retries, problem-details errors, OpenAPI document.
-- ⏳ **Not built yet:** route computation, charging-stop optimisation, offline corridors, the AI co-pilot, and the mobile ↔ API integration. These are the phases ahead.
+- ✅ **API (Phase 3):** Keycloak access-token validation, `/api/v1/me`, owner-scoped vehicle CRUD, a verified battery-spec catalogue with sources (30 Tata Motors and Mahindra variants), charging-station search, journeys with status lifecycle and versioned route snapshots, charging sessions, batched battery readings with safe retries, two-step account deletion (EVORA data, then Keycloak's own `delete_account`), a 1 MiB request-size cap, problem-details errors, OpenAPI document.
+- ⏳ **Not built yet:** route computation, charging-stop optimisation, offline corridors, the AI co-pilot, and the mobile ↔ API integration. The mobile app does **not** call the API yet. These are the phases ahead.
 
 ---
 
@@ -116,7 +116,7 @@ flowchart LR
 
 ## 🗄 Data Model
 
-Nine normalised tables, designed for offline sync from day one: client-generated UUID keys, UTC `timestamptz`, `sync_version`, and soft-delete tombstones.
+Nine domain tables, plus two supporting tables (`vehicle_battery_spec_sources` for catalogue provenance and `deleted_accounts` for deletion tombstones), designed for offline sync from day one: client-generated UUID keys, UTC `timestamptz`, `sync_version`, and soft-delete tombstones.
 
 ```mermaid
 erDiagram
@@ -136,12 +136,13 @@ erDiagram
 | Table | Holds | Owned by |
 |---|---|---|
 | `user_profiles` | Preferences (units, currency, timezone); id = Keycloak user id | the user |
-| `vehicle_battery_specs` | Shared EV catalog: capacity, efficiency, charge rates, connectors | shared |
+| `vehicle_battery_specs` · `vehicle_battery_spec_sources` | Shared EV catalogue (capacity, range with its test cycle, charge rates, connectors) and the public source of every value | shared |
 | `vehicles` | A user's EV, reserve and target SoC, telemetry capability | the user |
 | `charging_stations` · `charging_connectors` | Charger catalog with availability **source and freshness** | shared |
 | `journeys` · `journey_routes` | Trips, route snapshots, predicted energy and arrival SoC | the user |
 | `charging_sessions` | Charging events: energy, power, cost in INR | the user |
 | `battery_consumption_records` | SoC / SoH / Wh-per-km time series | the user |
+| `deleted_accounts` | Subject id and time of each deleted account, so tokens issued earlier are refused | none (opaque id only) |
 
 Full column-level specification: **[DATABASE_DESIGN.md](backend/docs/DATABASE_DESIGN.md)**.
 
@@ -152,7 +153,9 @@ Full column-level specification: **[DATABASE_DESIGN.md](backend/docs/DATABASE_DE
 What the API guarantees:
 
 - 🎫 **Every `/api/v1` call needs a valid Keycloak access token**: signature from the realm's keys (RS256/ES256 only), issuer, `evora-api` audience, expiry, and a UUID subject. Without a configured key set the API rejects every token.
-- 👤 **The user id comes only from the token.** Another user's record returns 404, exactly like a missing one.
+- 👤 **The user id comes only from the token.** Another user's record returns 404, exactly like a missing one. Another account's VIN is neither revealed nor blocked.
+- 🗑 **Deletion is immediate and final.** `DELETE /api/v1/me?confirm=true` erases the user's EVORA data in one transaction; any token issued before then gets `403 Account deleted`. The app then removes the sign-in account through Keycloak's own `delete_account` flow ([details](docs/ACCOUNT_DELETION.md)).
+- 📦 **Bounded requests.** Bodies over 1 MiB are refused with `413`; batch uploads are capped at 500 readings.
 
 What the database itself guarantees, independent of application code:
 
@@ -229,10 +232,10 @@ npx expo start
 
 ```powershell
 cd backend
-.\mvnw.cmd verify
+.\mvnw.cmd -B clean verify
 ```
 
-**126 tests.** The integration tests start throwaway PostgreSQL 17 containers set up like `compose.yaml` and sign test tokens with an in-memory key. They never touch your local development database or Keycloak.
+**153 tests** (0 failures, 0 skipped). The integration tests start throwaway PostgreSQL 17 containers set up like `compose.yaml` and sign test tokens with an in-memory key. They never touch your local development database or Keycloak.
 
 | Suite | Proves |
 |---|---|
@@ -244,6 +247,11 @@ cd backend
 | `StationApiIntegrationTest` · `JourneyApiIntegrationTest` | Station search filters and limits; journeys follow the status lifecycle, stay private, and keep one selected route |
 | `ChargingSessionApiIntegrationTest` · `BatteryRecordApiIntegrationTest` | Sessions follow their status rules and only link to the user's own records; battery uploads are atomic and safe to retry |
 | `ApiErrorHandlingIntegrationTest` | Malformed input and unexpected failures return clean problem details that leak nothing internal |
+| `CatalogAndUpgradeMigrationIntegrationTest` · `BatterySpecCatalogApiIntegrationTest` | Every catalogue row is traceable to a source, nothing is estimated, duplicates are refused, and a populated `V5` database upgrades to `V7` intact |
+| `AccountDeletionApiIntegrationTest` | Deletion erases everything the user owns and nothing else, needs confirmation, is idempotent, rolls back fully on failure, and locks out earlier tokens |
+| `RequestSizeLimitIntegrationTest` · `RequestSizeLimitFilterTest` | Oversized bodies are refused with `413`, declared or streamed |
+
+A live end-to-end harness (`backend/e2e/Run-Phase3E2E.ps1`) also runs the API against real Keycloak and PostgreSQL containers.
 
 ---
 
@@ -251,7 +259,7 @@ cd backend
 
 ```mermaid
 flowchart LR
-    P0["✅ 0<br/>Foundation"] --> P1["✅ 1<br/>Backend +<br/>design system"] --> P2["✅ 2<br/>Data layer +<br/>security"] --> P3["⏳ 3<br/>Auth + REST APIs"] --> P4["⏳ 4<br/>Offline sync"] --> P5["⏳ 5<br/>Battery intelligence<br/>+ AI co-pilot"] --> P6["⏳ 6<br/>Hardening"]
+    P0["✅ 0<br/>Foundation"] --> P1["✅ 1<br/>Backend +<br/>design system"] --> P2["✅ 2<br/>Data layer +<br/>security"] --> P3["🟢 3<br/>Auth + REST APIs"] --> P4["⏳ 4<br/>Offline sync"] --> P5["⏳ 5<br/>Battery intelligence<br/>+ AI co-pilot"] --> P6["⏳ 6<br/>Hardening"]
     style P0 fill:#B7FF00,color:#080A08,stroke:#B7FF00
     style P1 fill:#B7FF00,color:#080A08,stroke:#B7FF00
     style P2 fill:#B7FF00,color:#080A08,stroke:#B7FF00
@@ -268,7 +276,7 @@ EVORA/
 ├── backend/                         Spring Boot API
 │   ├── src/main/java/.../entity/    9 JPA entities + 18 domain enums
 │   ├── src/main/java/.../repository/  owner-scoped Spring Data repositories
-│   ├── src/main/resources/db/migration/  Flyway V1–V5
+│   ├── src/main/resources/db/migration/  Flyway V1–V7
 │   ├── docs/                        database design, Phase 2 report, archived Supabase cleanup
 │   ├── keycloak/evora-realm.json    local Keycloak realm (imported on first start)
 │   └── compose.yaml                 local PostgreSQL 17 + Keycloak
@@ -291,7 +299,9 @@ EVORA/
 | [Database Design](backend/docs/DATABASE_DESIGN.md) | Every table, column, constraint and index |
 | [Archived Supabase cleanup](backend/docs/archive/supabase/README.md) | Removing what was provisioned in the former Supabase project |
 | [Phase 2 Completion Report](backend/docs/PHASE_2_COMPLETION_REPORT.md) | What was delivered, and the evidence |
-| [Phase 3 Handover](docs/PHASE_3_HANDOVER.md) | Phase 3 evidence, security review, open decisions and production requirements |
+| [Phase 3 Handover](docs/PHASE_3_HANDOVER.md) | Phase 3 evidence, security review, owner actions, Phase 4 handover and production requirements |
+| [Account Deletion](docs/ACCOUNT_DELETION.md) | Deletion policy, the two-step flow, partial failures and what is retained |
+| [Battery-Spec Catalogue](docs/catalog/BATTERY_SPEC_CATALOG_PROPOSAL.md) | Every catalogue row, its sources, the on-hold rows and excluded models |
 | [Backend README](backend/README.md) | Profiles, sign-in, API, commands, troubleshooting |
 
 ---

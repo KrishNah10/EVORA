@@ -177,13 +177,29 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void duplicateVinIsAConflictWithoutDatabaseDetails() throws Exception {
+    void vinIsUniquePerOwnerWithoutDatabaseDetails() throws Exception {
         String vin = "MA1TEST" + UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase();
         String body = "{\"batterySpecId\": \"%s\", \"nickname\": \"V\", \"vin\": \"%s\"}".formatted(specId, vin);
         createVehicle(ownerToken, body).andExpect(status().isCreated());
-        createVehicle(bearer(newUser()), body)
+        createVehicle(ownerToken, body)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("The request conflicts with existing data."));
+    }
+
+    /** V6: a VIN registered by another account must not be detectable (no 409 oracle across users). */
+    @Test
+    void anotherAccountsVinIsNeitherRevealedNorBlocking() throws Exception {
+        String vin = "MA1PRIV" + UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase();
+        String body = "{\"batterySpecId\": \"%s\", \"nickname\": \"V\", \"vin\": \"%s\"}".formatted(specId, vin);
+        createVehicle(ownerToken, body).andExpect(status().isCreated());
+        String otherToken = bearer(newUser());
+        createVehicle(otherToken, body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.vin").value(vin));
+        String other = idOf(createVehicle(otherToken, minimal("Second")));
+        mvc.perform(patch("/api/v1/vehicles/" + other).header(HttpHeaders.AUTHORIZATION, ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"vin\": \"%s\"}".formatted(vin)))
+                .andExpect(status().isNotFound());
     }
 
     @Test

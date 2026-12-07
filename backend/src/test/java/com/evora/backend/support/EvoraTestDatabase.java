@@ -41,6 +41,12 @@ public final class EvoraTestDatabase {
         return container.getPassword();
     }
 
+    /** JDBC URL of another database in the same container (e.g. one created for a migration-upgrade test). */
+    public String jdbcUrlFor(String database) {
+        return "jdbc:postgresql://%s:%d/%s".formatted(
+                container.getHost(), container.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT), database);
+    }
+
     /** A separate connection (outside the application pool) for fixtures and catalog assertions. */
     public synchronized JdbcTemplate jdbc() {
         if (jdbc == null) {
