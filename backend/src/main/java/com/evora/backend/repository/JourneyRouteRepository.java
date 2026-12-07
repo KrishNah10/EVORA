@@ -31,6 +31,26 @@ public interface JourneyRouteRepository extends Repository<JourneyRoute, UUID> {
             """)
     Optional<JourneyRoute> findSelectedOwnedByJourney(@Param("userId") UUID userId, @Param("journeyId") UUID journeyId);
 
+    @Query("""
+            select r from JourneyRoute r
+            where r.id = :routeId and r.journeyId = :journeyId and r.deletedAt is null
+              and exists (select 1 from Journey j
+                          where j.id = r.journeyId and j.userId = :userId and j.deletedAt is null)
+            """)
+    Optional<JourneyRoute> findOwnedById(
+            @Param("userId") UUID userId, @Param("journeyId") UUID journeyId, @Param("routeId") UUID routeId);
+
+    /**
+     * Highest route version ever used by the caller's journey, soft-deleted routes included (the unique
+     * constraint {@code (journey_id, route_version)} covers them too); 0 when there is none.
+     */
+    @Query("""
+            select coalesce(max(r.routeVersion), 0) from JourneyRoute r
+            where r.journeyId = :journeyId
+              and exists (select 1 from Journey j where j.id = r.journeyId and j.userId = :userId)
+            """)
+    int findMaxOwnedRouteVersion(@Param("userId") UUID userId, @Param("journeyId") UUID journeyId);
+
     <S extends JourneyRoute> S save(S route);
 
     <S extends JourneyRoute> S saveAndFlush(S route);
