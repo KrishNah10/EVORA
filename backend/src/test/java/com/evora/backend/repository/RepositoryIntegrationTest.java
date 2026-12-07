@@ -1,7 +1,6 @@
 package com.evora.backend.repository;
 
 import static com.evora.backend.support.TestFixtures.connector;
-import static com.evora.backend.support.TestFixtures.createAuthUser;
 import static com.evora.backend.support.TestFixtures.journey;
 import static com.evora.backend.support.TestFixtures.profile;
 import static com.evora.backend.support.TestFixtures.reading;
@@ -35,7 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Exercises every repository through JPA as {@code evora_app_runtime} (after Hibernate
+ * Exercises every repository through JPA as {@code evora_app} (after Hibernate
  * {@code ddl-auto: validate} accepted all nine entity mappings) and checks owner scoping.
  */
 class RepositoryIntegrationTest extends AbstractPostgresIntegrationTest {
@@ -49,9 +48,8 @@ class RepositoryIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired private JourneyRouteRepository routes;
     @Autowired private ChargingSessionRepository sessions;
     @Autowired private BatteryConsumptionRecordRepository readings;
-    @Autowired private JdbcTemplate runtimeJdbc;
+    @Autowired private JdbcTemplate appJdbc;
 
-    private final JdbcTemplate superuser = DATABASE.superuserJdbc();
 
     private UUID owner;
     private UUID otherUser;
@@ -59,8 +57,8 @@ class RepositoryIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @BeforeEach
     void createUsers() {
-        owner = createAuthUser(superuser);
-        otherUser = createAuthUser(superuser);
+        owner = UUID.randomUUID();
+        otherUser = UUID.randomUUID();
         profiles.save(profile(owner));
         profiles.save(profile(otherUser));
         sharedSpec = specs.save(spec());
@@ -91,7 +89,7 @@ class RepositoryIntegrationTest extends AbstractPostgresIntegrationTest {
         vehicle.setTelemetryCapability(TelemetryCapability.OBD_BLE);
         vehicle.setTelemetryProvider("elm327");
         vehicles.save(vehicle);
-        assertThat(runtimeJdbc.queryForObject(
+        assertThat(appJdbc.queryForObject(
                 "SELECT telemetry_capability FROM evora.vehicles WHERE id = ?", String.class, vehicle.getId()))
                 .isEqualTo("OBD_BLE");
     }
@@ -152,7 +150,7 @@ class RepositoryIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(routes.findSelectedOwnedByJourney(owner, journey.getId())).contains(second);
 
         // jsonb round trip (stored as jsonb, read back as JSON text)
-        assertThat(runtimeJdbc.queryForObject(
+        assertThat(appJdbc.queryForObject(
                 "SELECT waypoints_summary_json -> 'stops' -> 0 ->> 'name' FROM evora.journey_routes WHERE id = ?",
                 String.class, first.getId())).isEqualTo("Mandya");
         assertThat(routes.findAllOwnedByJourney(owner, journey.getId()).getFirst().getWaypointsSummaryJson())

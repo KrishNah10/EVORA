@@ -1,6 +1,6 @@
 package com.evora.backend.support;
 
-import com.evora.backend.security.SupabaseJwtDecoders;
+import com.evora.backend.security.OidcJwtDecoders;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -12,7 +12,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Full HTTP stack (real security filter chain, validation, error handling) over the role-separated
+ * Full HTTP stack (real security filter chain, validation, error handling) over the disposable
  * PostgreSQL 17 database of {@link AbstractPostgresIntegrationTest}. Bearer tokens are verified by the
  * production decoder against an in-memory key ({@link TestJwt}).
  */
@@ -23,9 +23,9 @@ public abstract class AbstractApiIntegrationTest extends AbstractPostgresIntegra
     @Autowired
     protected MockMvc mvc;
 
-    /** A new Supabase Auth user (row in the local {@code auth.users} stub). */
-    protected static UUID newAuthUser() {
-        return TestFixtures.createAuthUser(DATABASE.superuserJdbc());
+    /** A new identity (token subject) that has never called the API. */
+    protected static UUID newUser() {
+        return UUID.randomUUID();
     }
 
     protected static String bearer(UUID userId) {
@@ -38,7 +38,7 @@ public abstract class AbstractApiIntegrationTest extends AbstractPostgresIntegra
         @Bean
         @Primary
         JwtDecoder testJwtDecoder() {
-            return SupabaseJwtDecoders.create(TestJwt.keys(), TestJwt.ISSUER, TestJwt.AUDIENCE);
+            return OidcJwtDecoders.create(TestJwt.keys(), TestJwt.ISSUER, TestJwt.AUDIENCE);
         }
     }
 }

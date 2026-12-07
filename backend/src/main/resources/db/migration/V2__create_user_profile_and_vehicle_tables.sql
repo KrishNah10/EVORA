@@ -2,14 +2,9 @@
 -- V2: user profiles, vehicle battery specification catalog, vehicles
 -- Design reference: backend/docs/DATABASE_DESIGN.md sections 5.1-5.3
 --
--- IMPORTANT: user_profiles.id -> auth.users(id) is deliberately NOT created here.
--- In Supabase, evora_migrator cannot hold REFERENCES on auth.users (postgres
--- holds it without GRANT OPTION and the owner is a reserved Supabase role).
--- The constraint fk_user_profiles_auth_user is attached right after this
--- migration by a separate privileged step:
---   cloud : backend/docs/database/security/cloud/p001_user_profiles_auth_fk.sql
---   local : backend/docs/database/security/local/privileged/p001-local-user-profiles-auth-fk.sql
--- This keeps every Flyway migration identical between local Docker and Supabase.
+-- user_profiles is the root of all user-owned data. Its id is the subject
+-- (JWT "sub") issued by the identity provider; identities live outside this
+-- database, so there is no foreign key to an auth table.
 -- =============================================================================
 
 CREATE TABLE evora.user_profiles (
@@ -29,7 +24,7 @@ CREATE TABLE evora.user_profiles (
 );
 
 COMMENT ON TABLE evora.user_profiles IS
-    'EVORA profile keyed by Supabase auth.users.id (FK fk_user_profiles_auth_user attached by privileged step P001).';
+    'EVORA user profile; id is the identity provider subject (JWT sub). Root of all user-owned data.';
 
 CREATE TABLE evora.vehicle_battery_specs (
     id                            uuid          NOT NULL,

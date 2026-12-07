@@ -12,27 +12,24 @@ import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
-import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
- * Builds the {@link JwtDecoder} that validates Supabase Auth access tokens.
+ * Builds the {@link JwtDecoder} that validates access tokens from the OpenID Connect provider (Keycloak).
  * <p>
- * Only asymmetric signing keys published on the project's JWKS endpoint are trusted (ES256, the Supabase
- * default, and RS256). The legacy shared HS256 secret is deliberately not supported. Beyond signature and
- * {@code exp}/{@code nbf}, a token must carry the configured {@code iss} and {@code aud}, {@code role =
- * authenticated}, and a UUID {@code sub} (the {@code auth.users.id} that every ownership check relies on).
+ * Only asymmetric keys published on the provider's JWKS endpoint are trusted (RS256, the Keycloak default,
+ * and ES256); shared-secret HMAC tokens are never accepted. Beyond signature and {@code exp}/{@code nbf}, a
+ * token must carry the configured {@code iss}, an {@code aud} containing the API audience (so ID tokens and
+ * tokens minted for other clients are refused), and a UUID {@code sub}, which every ownership check relies on.
  */
-public final class SupabaseJwtDecoders {
+public final class OidcJwtDecoders {
 
-    static final String ROLE_CLAIM = "role";
-    static final String AUTHENTICATED_ROLE = "authenticated";
-
-    private SupabaseJwtDecoders() {
+    private OidcJwtDecoders() {
     }
 
     /** Decoder for the configured properties; rejects every token when no JWKS URI is configured. */
@@ -45,6 +42,9 @@ public final class SupabaseJwtDecoders {
         if (jwt.issuer() == null || jwt.issuer().isBlank()) {
             throw new IllegalStateException("evora.security.jwt.issuer must be set when jwks-uri is set");
         }
+        if (jwt.audience() == null || jwt.audience().isBlank()) {
+            throw new IllegalStateException("evora.security.jwt.audience must not be blank");
+        }
         JWKSource<SecurityContext> source;
         try {
             source = JWKSourceBuilder.<SecurityContext>create(URI.create(jwt.jwksUri()).toURL()).build();
@@ -54,12 +54,12 @@ public final class SupabaseJwtDecoders {
         return create(source, jwt.issuer(), jwt.audience());
     }
 
-    /** Decoder for an explicit key source (production: the JWKS endpoint; tests: an in-memory key). */
+    /** Decoder for an explicit key source (runtime: the JWKS endpoint; tests: an in-memory key). */
     public static JwtDecoder create(JWKSource<SecurityContext> keys, String issuer, String audience) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSource(keys)
                 .jwsAlgorithms(algorithms -> {
-                    algorithms.add(SignatureAlgorithm.ES256);
                     algorithms.add(SignatureAlgorithm.RS256);
+                    algorithms.add(SignatureAlgorithm.ES256);
                 })
                 .build();
         decoder.setJwtValidator(validator(issuer, audience));
@@ -71,8 +71,7 @@ public final class SupabaseJwtDecoders {
                 JwtValidators.createDefaultWithIssuer(issuer),
                 new JwtClaimValidator<List<String>>(JwtClaimNames.AUD,
                         aud -> aud != null && aud.contains(audience)),
-                new JwtClaimValidator<String>(ROLE_CLAIM, AUTHENTICATED_ROLE::equals),
-                new JwtClaimValidator<String>(JwtClaimNames.SUB, SupabaseJwtDecoders::isUuid));
+                new JwtClaimValidator<String>(JwtClaimNames.SUB, OidcJwtDecoders::isUuid));
     }
 
     private static boolean isUuid(String value) {

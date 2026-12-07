@@ -1,7 +1,6 @@
 package com.evora.backend.database;
 
 import static com.evora.backend.support.TestFixtures.connector;
-import static com.evora.backend.support.TestFixtures.createAuthUser;
 import static com.evora.backend.support.TestFixtures.journey;
 import static com.evora.backend.support.TestFixtures.profile;
 import static com.evora.backend.support.TestFixtures.reading;
@@ -43,8 +42,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Database-level guarantees from DATABASE_DESIGN.md sections 5-7: cross-tenant composite FKs,
- * column-list {@code ON DELETE SET NULL}, cascades from {@code auth.users}, CHECK and partial unique
- * constraints. Deletes run as {@code evora_app_runtime} unless they target {@code auth.users}.
+ * column-list {@code ON DELETE SET NULL}, cascades from {@code user_profiles}, CHECK and partial unique
+ * constraints.
  */
 class ReferentialIntegrityIntegrationTest extends AbstractPostgresIntegrationTest {
 
@@ -57,9 +56,7 @@ class ReferentialIntegrityIntegrationTest extends AbstractPostgresIntegrationTes
     @Autowired private JourneyRouteRepository routes;
     @Autowired private ChargingSessionRepository sessions;
     @Autowired private BatteryConsumptionRecordRepository readings;
-    @Autowired private JdbcTemplate runtimeJdbc;
-
-    private final JdbcTemplate superuser = DATABASE.superuserJdbc();
+    @Autowired private JdbcTemplate appJdbc;
 
     private UUID owner;
     private UUID otherUser;
@@ -67,18 +64,18 @@ class ReferentialIntegrityIntegrationTest extends AbstractPostgresIntegrationTes
 
     @BeforeEach
     void createUsers() {
-        owner = createAuthUser(superuser);
-        otherUser = createAuthUser(superuser);
+        owner = UUID.randomUUID();
+        otherUser = UUID.randomUUID();
         profiles.save(profile(owner));
         profiles.save(profile(otherUser));
         sharedSpec = specs.save(spec());
     }
 
     @Test
-    void profileRequiresExistingAuthUser() {
-        assertThatThrownBy(() -> profiles.saveAndFlush(profile(UUID.randomUUID())))
+    void vehicleRequiresAnExistingUserProfile() {
+        assertThatThrownBy(() -> vehicles.saveAndFlush(vehicle(UUID.randomUUID(), sharedSpec.getId())))
                 .isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessageContaining("fk_user_profiles_auth_user");
+                .hasMessageContaining("fk_vehicles_user");
     }
 
     @Test
@@ -184,7 +181,7 @@ class ReferentialIntegrityIntegrationTest extends AbstractPostgresIntegrationTes
     @Test
     void referencedBatterySpecCannotBeDeleted() {
         vehicles.save(vehicle(owner, sharedSpec.getId()));
-        assertThatThrownBy(() -> runtimeJdbc.update(
+        assertThatThrownBy(() -> appJdbc.update(
                 "DELETE FROM evora.vehicle_battery_specs WHERE id = ?", sharedSpec.getId()))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_vehicles_battery_spec");
@@ -203,14 +200,14 @@ class ReferentialIntegrityIntegrationTest extends AbstractPostgresIntegrationTes
         reading.setJourneyRouteId(route.getId());
         readings.save(reading);
 
-        runtimeJdbc.update("DELETE FROM evora.journeys WHERE id = ?", journey.getId());
+        appJdbc.update("DELETE FROM evora.journeys WHERE id = ?", journey.getId());
 
         assertThat(count("journey_routes", route.getId())).isZero();
-        Map<String, Object> sessionRow = runtimeJdbc.queryForMap(
+        Map<String, Object> sessionRow = appJdbc.queryForMap(
                 "SELECT user_id, journey_id FROM evora.charging_sessions WHERE id = ?", session.getId());
         assertThat(sessionRow.get("journey_id")).isNull();
         assertThat(sessionRow.get("user_id")).isEqualTo(owner);
-        Map<String, Object> readingRow = runtimeJdbc.queryForMap(
+        Map<String, Object> readingRow = appJdbc.queryForMap(
                 "SELECT user_id, journey_id, journey_route_id FROM evora.battery_consumption_records WHERE id = ?",
                 reading.getId());
         assertThat(readingRow.get("journey_id")).isNull();
@@ -228,9 +225,9 @@ class ReferentialIntegrityIntegrationTest extends AbstractPostgresIntegrationTes
         reading.setJourneyRouteId(route.getId());
         readings.save(reading);
 
-        runtimeJdbc.update("DELETE FROM evora.journey_routes WHERE id = ?", route.getId());
+        appJdbc.update("DELETE FROM evora.journey_routes WHERE id = ?", route.getId());
 
-        Map<String, Object> row = runtimeJdbc.queryForMap(
+        Map<String, Object> row = appJdbc.queryForMap(
                 "SELECT journey_id, journey_route_id FROM evora.battery_consumption_records WHERE id = ?",
                 reading.getId());
         assertThat(row.get("journey_route_id")).isNull();
@@ -247,8 +244,8 @@ class ReferentialIntegrityIntegrationTest extends AbstractPostgresIntegrationTes
         atConnector.setConnectorId(gunA.getId());
         sessions.save(atConnector);
 
-        runtimeJdbc.update("DELETE FROM evora.charging_connectors WHERE id = ?", gunA.getId());
-        Map<String, Object> afterConnector = runtimeJdbc.queryForMap(
+        appJdbc.update("DELETE FROM evora.charging_connectors WHERE id = ?", gunA.getId());
+        Map<String, Object> afterConnector = appJdbc.queryForMap(
                 "SELECT station_id, connector_id FROM evora.charging_sessions WHERE id = ?", atConnector.getId());
         assertThat(afterConnector.get("connector_id")).isNull();
         assertThat(afterConnector.get("station_id")).isEqualTo(stationA.getId());
@@ -262,15 +259,15 @@ class ReferentialIntegrityIntegrationTest extends AbstractPostgresIntegrationTes
         atStation.setConnectorId(gunB.getId());
         sessions.save(atStation);
 
-        runtimeJdbc.update("DELETE FROM evora.charging_stations WHERE id = ?", stationB.getId());
-        Map<String, Object> afterStation = runtimeJdbc.queryForMap(
+        appJdbc.update("DELETE FROM evora.charging_stations WHERE id = ?", stationB.getId());
+        Map<String, Object> afterStation = appJdbc.queryForMap(
                 "SELECT station_id, connector_id FROM evora.charging_sessions WHERE id = ?", atStation.getId());
         assertThat(afterStation.get("station_id")).isNull();
         assertThat(afterStation.get("connector_id")).isNull();
     }
 
     @Test
-    void deletingAuthUserCascadesThroughAllUserOwnedData() {
+    void deletingUserProfileCascadesThroughAllUserOwnedData() {
         Vehicle mine = vehicles.save(vehicle(owner, sharedSpec.getId()));
         Journey journey = journeys.save(journey(owner, mine.getId()));
         JourneyRoute route = routes.save(route(journey.getId(), 1));
@@ -285,8 +282,8 @@ class ReferentialIntegrityIntegrationTest extends AbstractPostgresIntegrationTes
         readings.save(reading);
         Vehicle untouched = vehicles.save(vehicle(otherUser, sharedSpec.getId()));
 
-        // Supabase Auth deletes the user; RI actions run as the evora table owner.
-        superuser.update("DELETE FROM auth.users WHERE id = ?", owner);
+        // Account deletion removes the profile; FKs cascade to everything the user owns.
+        appJdbc.update("DELETE FROM evora.user_profiles WHERE id = ?", owner);
 
         assertThat(profiles.existsById(owner)).isFalse();
         assertThat(count("vehicles", mine.getId())).isZero();
@@ -301,6 +298,6 @@ class ReferentialIntegrityIntegrationTest extends AbstractPostgresIntegrationTes
     }
 
     private long count(String table, UUID id) {
-        return runtimeJdbc.queryForObject("SELECT count(*) FROM evora." + table + " WHERE id = ?", Long.class, id);
+        return appJdbc.queryForObject("SELECT count(*) FROM evora." + table + " WHERE id = ?", Long.class, id);
     }
 }

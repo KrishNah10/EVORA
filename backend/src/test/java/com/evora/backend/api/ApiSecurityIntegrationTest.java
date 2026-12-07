@@ -43,11 +43,11 @@ class ApiSecurityIntegrationTest extends AbstractApiIntegrationTest {
         UUID user = UUID.randomUUID();
         return Stream.of(
                 Arguments.of("expired", TestJwt.forUser(user).expiresAt(Instant.now().minusSeconds(120)).sign()),
-                Arguments.of("wrong issuer", TestJwt.forUser(user).issuer("https://attacker.example/auth/v1").sign()),
-                Arguments.of("wrong audience", TestJwt.forUser(user).audience("anon").sign()),
-                Arguments.of("anon role", TestJwt.forUser(user).role("anon").sign()),
-                Arguments.of("service_role", TestJwt.forUser(user).role("service_role").sign()),
-                Arguments.of("missing role", TestJwt.forUser(user).role(null).sign()),
+                Arguments.of("wrong issuer", TestJwt.forUser(user).issuer("https://attacker.example/realms/evora").sign()),
+                Arguments.of("other realm", TestJwt.forUser(user).issuer(TestJwt.ISSUER.replace("/evora", "/master")).sign()),
+                Arguments.of("Keycloak default audience only", TestJwt.forUser(user).audience("account").sign()),
+                Arguments.of("ID token (aud = client id)", TestJwt.forUser(user).audience("evora-mobile").claim("typ", "ID").sign()),
+                Arguments.of("missing audience", TestJwt.forUser(user).audience(null).sign()),
                 Arguments.of("non-UUID subject", TestJwt.forUser(user).subject("admin").sign()),
                 Arguments.of("missing subject", TestJwt.forUser(user).subject(null).sign()),
                 Arguments.of("foreign signing key", TestJwt.forUser(user).signedWithForeignKey().sign()),
@@ -72,7 +72,7 @@ class ApiSecurityIntegrationTest extends AbstractApiIntegrationTest {
 
     @Test
     void validTokenIsAcceptedAndResponseIsHardened() throws Exception {
-        mvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, bearer(newAuthUser())))
+        mvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, bearer(newUser())))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                 .andExpect(header().string("X-Frame-Options", "DENY"))
@@ -93,7 +93,7 @@ class ApiSecurityIntegrationTest extends AbstractApiIntegrationTest {
 
     @Test
     void errorsAreProblemDetailsWithoutInternals() throws Exception {
-        mvc.perform(get("/api/v1/vehicles/not-a-uuid").header(HttpHeaders.AUTHORIZATION, bearer(newAuthUser())))
+        mvc.perform(get("/api/v1/vehicles/not-a-uuid").header(HttpHeaders.AUTHORIZATION, bearer(newUser())))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(400))
@@ -108,6 +108,6 @@ class ApiSecurityIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(jsonPath("$.info.title").value("EVORA API"))
                 .andExpect(jsonPath("$.paths['/api/v1/vehicles']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/me']").exists())
-                .andExpect(jsonPath("$.components.securitySchemes.supabaseBearer.scheme").value("bearer"));
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"));
     }
 }

@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The caller's profile, created lazily on the first authenticated request (Supabase Auth owns sign-up).
+ * The caller's profile, created lazily on the first authenticated request (the identity provider owns sign-up).
  */
 @Service
 @DatabaseBacked

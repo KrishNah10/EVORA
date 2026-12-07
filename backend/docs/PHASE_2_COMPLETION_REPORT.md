@@ -1,5 +1,7 @@
 # EVORA — Phase 2 Completion Report
 
+> **Historical record (superseded in Phase 3).** This report describes Phase 2 as delivered for Supabase. EVORA later dropped Supabase in favour of local PostgreSQL 17 and Keycloak. The Supabase profile, role-separation scripts, migration-window runbook and `auth.users` foreign key it mentions have been removed; links to them point to files that no longer exist on `main` (see Git history at `7c4e9a5`). The domain schema (`V1`–`V5`) is unchanged. Current state: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) and the [backend README](../README.md).
+
 - **Date:** 2026-12-06
 - **Branch:** `feature/database-security-foundation` (base: `main` @ `5e72406`)
 - **Phase 2 scope** ([DEVELOPMENT_ROADMAP.md](../../docs/DEVELOPMENT_ROADMAP.md)): database modelling, Flyway migrations `V2`–`V5`, JPA entities, Spring Data repositories, and integration validation against PostgreSQL 17. This includes the Supabase setup and database security foundation steps.

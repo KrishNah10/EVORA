@@ -11,10 +11,6 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - evora_postgres_data:/var/lib/postgresql/data
-      # Local-only bootstrap (auth.users stub + evora_migrator / evora_app_runtime roles).
-      # PostgreSQL runs these ONLY when the data volume is empty (first start). An existing
-      # volume is never touched; upgrade it by hand: docs/database/security/README.md section 4.
-      - ./docs/database/security/local/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-evora_app} -d ${POSTGRES_DB:-evora_dev}"]
       interval: 5s
@@ -22,6 +18,40 @@ services:
       retries: 10
       start_period: 5s
 
+  # Local OpenID Connect provider (development mode, embedded H2 storage). Issues the access tokens
+  # the API validates. Realm "evora" and client "evora-mobile" are imported from ./keycloak on first start.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    container_name: evora-keycloak-dev
+    restart: unless-stopped
+    # Keycloak refuses to start if the admin username is set without a password, so both are unset when no
+    # password is configured. ($$ is a literal $ for the container shell.)
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - '[ -n "$${KC_BOOTSTRAP_ADMIN_PASSWORD}" ] || unset KC_BOOTSTRAP_ADMIN_USERNAME KC_BOOTSTRAP_ADMIN_PASSWORD; exec /opt/keycloak/bin/kc.sh start-dev --import-realm'
+    environment:
+      # Temporary admin for the console (http://localhost:8081/admin), created only on the first start and
+      # only when KEYCLOAK_ADMIN_PASSWORD is set. Optional: the realm import needs no admin.
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-evora-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      # Fixed public URL, so the token issuer is always <KEYCLOAK_URL>/realms/evora.
+      KC_HOSTNAME: ${KEYCLOAK_URL:-http://localhost:8081}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "${KEYCLOAK_PORT:-8081}:8080"
+    volumes:
+      - evora_keycloak_data:/opt/keycloak/data
+      - ./keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # The image has no curl; probe the management port's readiness endpoint with bash.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
 volumes:
   evora_postgres_data:
     name: evora_postgres_data
+  evora_keycloak_data:
+    name: evora_keycloak_data

@@ -15,10 +15,6 @@ spring:
         default_schema: evora
   flyway:
     enabled: true
-    # Optional separate migration login (role-separated local setup: evora_migrator).
-    # Defaults to the datasource login, which preserves the original single-user behaviour.
-    user: ${DB_FLYWAY_USERNAME:${DB_USERNAME:evora_app}}
-    password: ${DB_FLYWAY_PASSWORD:${DB_PASSWORD}}
     locations: classpath:db/migration
     schemas: evora
     default-schema: evora
@@ -28,6 +24,13 @@ spring:
 springdoc:
   api-docs:
     enabled: true
+
+evora:
+  security:
+    jwt:
+      # Local Keycloak from compose.yaml (realm import: keycloak/evora-realm.json).
+      issuer: ${EVORA_JWT_ISSUER:http://localhost:8081/realms/evora}
+      jwks-uri: ${EVORA_JWT_JWKS_URI:http://localhost:8081/realms/evora/protocol/openid-connect/certs}
 
 management:
   endpoint:

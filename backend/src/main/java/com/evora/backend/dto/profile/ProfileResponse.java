@@ -5,7 +5,7 @@ import com.evora.backend.entity.enums.DistanceUnit;
 import java.time.Instant;
 import java.util.UUID;
 
-/** The caller's EVORA profile. {@code id} equals the Supabase Auth user id. */
+/** The caller's EVORA profile. {@code id} equals the identity provider user id (JWT {@code sub}). */
 public record ProfileResponse(
         UUID id,
         String displayName,

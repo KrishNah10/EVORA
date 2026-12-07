@@ -10,7 +10,7 @@
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-080A08?style=for-the-badge&logo=openjdk&logoColor=B7FF00">
   <img alt="Spring Boot 4.2" src="https://img.shields.io/badge/Spring_Boot-4.2-080A08?style=for-the-badge&logo=springboot&logoColor=B7FF00">
   <img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-080A08?style=for-the-badge&logo=postgresql&logoColor=B7FF00">
-  <img alt="Supabase" src="https://img.shields.io/badge/Supabase-Auth_%2B_Postgres-080A08?style=for-the-badge&logo=supabase&logoColor=B7FF00">
+  <img alt="Keycloak" src="https://img.shields.io/badge/Keycloak-OIDC-080A08?style=for-the-badge&logo=keycloak&logoColor=B7FF00">
   <br>
   <img alt="React Native 0.88" src="https://img.shields.io/badge/React_Native-0.88-080A08?style=for-the-badge&logo=react&logoColor=B7FF00">
   <img alt="Expo SDK 58" src="https://img.shields.io/badge/Expo-SDK_58-080A08?style=for-the-badge&logo=expo&logoColor=B7FF00">
@@ -50,29 +50,29 @@ Most navigation apps treat an EV like a petrol car with a smaller tank and assum
 
 ## 📍 Project Status
 
-> EVORA is being built in **phase-gated** steps; nothing is marked done until it is verified. The current milestone is **Phase 2, complete** ([PR #4](https://github.com/KrishNah10/EVORA/pull/4)).
+> EVORA is being built in **phase-gated** steps; nothing is marked done until it is verified. The current milestone is **Phase 3, in progress**.
 
 | Phase | Scope | Status |
 |---|---|---|
 | **0** | Repository, product scope, architecture decisions | ✅ Done |
 | **1** | Spring Boot backend foundation · Docker PostgreSQL 17 · EVORA design system (mobile) | ✅ Done |
-| **2** | 9-table domain schema · Flyway `V1`–`V5` · JPA entities and repositories · least-privilege database security · 43 automated tests | ✅ Done ¹ |
-| **3** | Supabase Auth JWT validation · owner-scoped REST APIs | 🚧 In progress ² |
+| **2** | 9-table domain schema · Flyway `V1`–`V5` · JPA entities and repositories · integration tests | ✅ Done ¹ |
+| **3** | Keycloak (OpenID Connect) token validation · owner-scoped REST APIs | 🚧 In progress ² |
 | **4** | Offline SQLite sync · mobile ↔ API integration | ⏳ Planned |
 | **5** | Battery intelligence · telemetry · agentic recommendations | ⏳ Planned |
 | **6** | End-to-end verification and production hardening | ⏳ Planned |
 
-<sub>² Auth, profile, vehicle and battery-spec APIs are built and tested (82 tests); stations, journeys, sessions and consumption APIs are next.</sub>
+<sub>² Auth, profile, vehicle and battery-spec APIs are built and tested (68 tests); stations, journeys, sessions and consumption APIs are next.</sub>
 
-<sub>¹ Fully verified locally and on Supabase's PostgreSQL 17.12 image. Running the provisioning on the live Supabase project is a separate step that the project owner approves; see the [security runbook](backend/docs/database/security/README.md).</sub>
+<sub>¹ Phase 2 originally targeted Supabase. EVORA has since moved to self-hosted PostgreSQL 17 and Keycloak; the schema is unchanged. Where production runs is still to be decided.</sub>
 
 ### What exists today
 
-- ✅ **Backend:** Spring Boot 4.2 on Java 25. It has a health API, `dev` / `supabase` / `migrate` / `local` profiles, Flyway migrations for the full domain, 9 JPA entities, and 9 repositories. User-owned repositories can **only** read the requesting user's rows.
-- ✅ **Database:** 9 tables in a private `evora` schema. Composite foreign keys make cross-user references impossible, and deleting a user cascades from Supabase Auth.
-- ✅ **Security:** separate migration and runtime database roles, a migration-window procedure, rollback scripts, and a read-only audit (27/27 checks pass in rehearsal).
+- ✅ **Backend:** Spring Boot 4.2 on Java 25. It has a health API, `dev` / `local` profiles, Flyway migrations for the full domain, 9 JPA entities, and 9 repositories. User-owned repositories can **only** read the requesting user's rows.
+- ✅ **Database:** 9 tables in a private `evora` schema on PostgreSQL 17 (Docker). Composite foreign keys make cross-user references impossible, and deleting a user profile cascades through all of that user's data.
+- ✅ **Sign-in:** a local Keycloak realm (`evora`) for registration and login; the mobile client uses the authorization code flow with PKCE.
 - ✅ **Mobile:** an Expo + TypeScript app with the EVORA design system (tokens, `AppButton`, `AppCard`, `AppBadge`, `AppText`) and a status screen.
-- ✅ **API (Phase 3, step 1):** Supabase JWT validation, `/api/v1/me`, owner-scoped vehicle CRUD, battery-spec catalog, problem-details errors, OpenAPI document.
+- ✅ **API (Phase 3, step 1):** Keycloak access-token validation, `/api/v1/me`, owner-scoped vehicle CRUD, battery-spec catalog, problem-details errors, OpenAPI document.
 - ⏳ **Not built yet:** station/journey/session APIs, routing, charging-stop optimisation, offline corridors, the AI co-pilot, and the mobile ↔ API integration. These are the phases ahead.
 
 ---
@@ -86,12 +86,9 @@ flowchart LR
         SQLite[("SQLite<br/>offline journeys · sync queue")]
     end
 
-    subgraph Supabase["☁️ Supabase"]
-        Auth["Supabase Auth<br/>(issues JWTs)"]
-        subgraph PG["PostgreSQL 17"]
-            AuthUsers[("auth.users")]
-            Evora[("private schema<br/>evora.*")]
-        end
+    Auth["🔑 Keycloak<br/>realm evora · issues JWTs"]
+    subgraph PG["🗄 PostgreSQL 17"]
+        Evora[("private schema<br/>evora.*")]
     end
 
     subgraph Backend["⚙️ Backend · Spring Boot 4.2 · Java 25"]
@@ -100,19 +97,19 @@ flowchart LR
         Repo["Owner-scoped<br/>JPA repositories"]
     end
 
-    UI -- "sign in" --> Auth
+    UI -- "sign in (OIDC + PKCE)" --> Auth
     UI -- "HTTPS + Bearer JWT" --> API
+    API -. "JWKS (public keys)" .-> Auth
     API --> Domain --> Repo
-    Repo -- "evora_app_runtime<br/>(DML only)" --> Evora
-    Evora -.->|"FK · ON DELETE CASCADE"| AuthUsers
+    Repo -- "JDBC" --> Evora
     UI <--> SQLite
 ```
 
 **Key decisions**
 
-- **The `evora` schema is never exposed** through Supabase's auto-generated Data API. The mobile app talks only to Spring Boot and never holds database credentials.
-- **Identity belongs to Supabase Auth.** EVORA stores no passwords. `evora.user_profiles.id` *is* `auth.users.id`.
-- **Migrations and runtime use different database logins.** The app's login cannot change the schema; the migration login is time-boxed and closed by default.
+- **The database is reachable only through the API.** The mobile app talks only to Spring Boot and never holds database credentials.
+- **Identity belongs to Keycloak.** EVORA's database stores no passwords. `evora.user_profiles.id` *is* the token's `sub` (the Keycloak user id); the profile is created on the first authenticated request.
+- **Tokens are checked offline.** The API verifies signatures with Keycloak's published public keys and requires the `evora-api` audience, so ID tokens and tokens for other clients are refused.
 - **Flyway owns every schema change.** Hibernate only *validates* the mapping, and startup fails on any drift.
 
 ---
@@ -123,7 +120,6 @@ Nine normalised tables, designed for offline sync from day one: client-generated
 
 ```mermaid
 erDiagram
-    AUTH_USERS ||--|| USER_PROFILES : "is"
     USER_PROFILES ||--o{ VEHICLES : owns
     VEHICLE_BATTERY_SPECS ||--o{ VEHICLES : specifies
     USER_PROFILES ||--o{ JOURNEYS : plans
@@ -139,7 +135,7 @@ erDiagram
 
 | Table | Holds | Owned by |
 |---|---|---|
-| `user_profiles` | Preferences (units, currency, timezone) | the user (1 : 1 with `auth.users`) |
+| `user_profiles` | Preferences (units, currency, timezone); id = Keycloak user id | the user |
 | `vehicle_battery_specs` | Shared EV catalog: capacity, efficiency, charge rates, connectors | shared |
 | `vehicles` | A user's EV, reserve and target SoC, telemetry capability | the user |
 | `charging_stations` · `charging_connectors` | Charger catalog with availability **source and freshness** | shared |
@@ -153,25 +149,19 @@ Full column-level specification: **[DATABASE_DESIGN.md](backend/docs/DATABASE_DE
 
 ## 🛡 Security by Design
 
-```mermaid
-flowchart TB
-    subgraph Roles["Database roles"]
-        M["<b>evora_migrator</b><br/>owns the schema · Flyway only<br/>login closed outside migration windows"]
-        R["<b>evora_app_runtime</b><br/>SELECT · INSERT · UPDATE · DELETE only<br/>no DDL · no auth schema · no Flyway history"]
-    end
-    M -- "CREATE / ALTER" --> S[("evora schema")]
-    R -- "row access" --> S
-    X["anon · authenticated<br/>(Supabase Data API)"]:::denied -.->|"no access"| S
-    classDef denied stroke:#FF647C,stroke-dasharray:4 4
-```
+What the API guarantees:
+
+- 🎫 **Every `/api/v1` call needs a valid Keycloak access token**: signature from the realm's keys (RS256/ES256 only), issuer, `evora-api` audience, expiry, and a UUID subject. Without a configured key set the API rejects every token.
+- 👤 **The user id comes only from the token.** Another user's record returns 404, exactly like a missing one.
 
 What the database itself guarantees, independent of application code:
 
 - 🔐 **No cross-tenant links.** Composite foreign keys such as `(user_id, vehicle_id) → vehicles(user_id, id)` make it impossible to attach a journey, charging session or battery reading to another user's vehicle, journey or route.
-- 🧹 **Clean account deletion.** Deleting a user in Supabase Auth cascades through all of their EVORA data; shared catalogs are untouched.
+- 🧹 **Clean account deletion.** Deleting a user's profile cascades through all of their EVORA data; shared catalogs are untouched.
 - 🧾 **History survives catalog changes.** Removing a station or journey keeps sessions and readings, and clears only the stale link.
-- 🔎 **Auditable.** A read-only audit script ([`verify_readonly.sql`](backend/docs/database/security/cloud/verify_readonly.sql)) checks roles, grants, ownership, default privileges and constraints, reporting PASS / FAIL / N/A for each.
 - 🙈 **No secrets in Git.** All credentials come from a gitignored `.env`; only sanitised `.env.example` templates are committed.
+
+Locally, one login (`evora_app`) owns the schema and runs both Flyway and the app. Separate migration and runtime roles return as part of production hardening, once the production host is chosen.
 
 ---
 
@@ -181,9 +171,9 @@ What the database itself guarantees, independent of application code:
 |---|---|
 | Mobile | React Native 0.88 · Expo SDK 58 · TypeScript 6 · SQLite (planned) |
 | Backend | Java 25 · Spring Boot 4.2 (Web MVC, Data JPA, Validation, Actuator) · Maven Wrapper |
-| Database | PostgreSQL 17: Docker locally, Supabase in the cloud (Session Pooler, TLS `require`) |
-| Auth | Supabase Auth: JWT validation in Spring Security (Phase 3) |
-| Migrations | Flyway 12 with a post-migration hardening callback |
+| Database | PostgreSQL 17 (Docker); production hosting to be decided |
+| Auth | Keycloak 26 (OpenID Connect, realm `evora`); Spring Security resource server validates its JWTs |
+| Migrations | Flyway 12 |
 | Testing | JUnit 5 · Spring Boot Test · MockMvc · AssertJ · Testcontainers (PostgreSQL 17) |
 
 ---
@@ -203,11 +193,12 @@ What the database itself guarantees, independent of application code:
 ```powershell
 cd backend
 Copy-Item .env.example .env          # then set POSTGRES_PASSWORD and DB_PASSWORD (same value)
+                                     # optional: KEYCLOAK_ADMIN_PASSWORD for the Keycloak admin console
 
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 
-docker compose up -d --wait          # PostgreSQL 17 on localhost:5432
+docker compose up -d --wait          # PostgreSQL 17 on :5432, Keycloak on :8081 (realm "evora")
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
 ```
 
@@ -221,9 +212,7 @@ curl http://localhost:8080/actuator/health    # {"status":"UP",...}
 | Profile | Use it for |
 |---|---|
 | *(none)* → `local` | Smoke-testing without a database |
-| `dev` | Local Docker PostgreSQL; Flyway runs on startup |
-| `migrate` | One-off migration job: Flyway only, then exit |
-| `supabase` | Cloud database through the Session Pooler; Flyway **off** by default |
+| `dev` | Local Docker PostgreSQL and Keycloak; Flyway runs on startup |
 
 ### Mobile app
 
@@ -243,15 +232,14 @@ cd backend
 .\mvnw.cmd verify
 ```
 
-**82 tests.** The integration tests start throwaway PostgreSQL 17 containers that use the same production role model: Flyway migrates as `evora_migrator`, and the app runs as `evora_app_runtime`. They never touch your local development database.
+**68 tests.** The integration tests start throwaway PostgreSQL 17 containers set up like `compose.yaml` and sign test tokens with an in-memory key. They never touch your local development database or Keycloak.
 
 | Suite | Proves |
 |---|---|
-| `MigrationAndRoleSecurityIntegrationTest` | Migrations apply in order; the runtime role has exactly row-level access and nothing more |
+| `MigrationIntegrationTest` | Migrations apply in order and build exactly the expected schema |
 | `ReferentialIntegrityIntegrationTest` | Cross-user references are rejected; cascades and history preservation behave correctly |
 | `RepositoryIntegrationTest` | All 9 entities round-trip; every user-owned read is scoped to its owner |
-| `MigrateProfileIntegrationTest` | The migration job runs without opening any application connection |
-| `ApiSecurityIntegrationTest` · `CorsConfiguredIntegrationTest` | Only valid Supabase tokens get in; 11 kinds of bad token are rejected; hardened headers and CORS |
+| `ApiSecurityIntegrationTest` · `CorsConfiguredIntegrationTest` | Only valid access tokens get in; 11 kinds of bad token are rejected; hardened headers and CORS |
 | `ProfileApiIntegrationTest` · `VehicleApiIntegrationTest` | Users only ever see and change their own data; validation and conflicts return clean errors |
 
 ---
@@ -277,10 +265,10 @@ EVORA/
 ├── backend/                         Spring Boot API
 │   ├── src/main/java/.../entity/    9 JPA entities + 18 domain enums
 │   ├── src/main/java/.../repository/  owner-scoped Spring Data repositories
-│   ├── src/main/resources/db/migration/  Flyway V1–V5 + afterMigrate callback
-│   ├── docs/                        database design, Supabase setup, Phase 2 report
-│   │   └── database/security/       provisioning, rollback and audit SQL (cloud + local)
-│   └── compose.yaml                 local PostgreSQL 17
+│   ├── src/main/resources/db/migration/  Flyway V1–V5
+│   ├── docs/                        database design, Phase 2 report, archived Supabase cleanup
+│   ├── keycloak/evora-realm.json    local Keycloak realm (imported on first start)
+│   └── compose.yaml                 local PostgreSQL 17 + Keycloak
 ├── frontend/                        React Native + Expo app
 │   └── src/{theme,components/ui,screens}  EVORA design system
 └── docs/                            product, architecture, stack, roadmap, workflow
@@ -298,10 +286,9 @@ EVORA/
 | [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md) | Phase-by-phase plan and status |
 | [Team Workflow](docs/TEAM_WORKFLOW.md) | Branching, commit conventions, verification gates |
 | [Database Design](backend/docs/DATABASE_DESIGN.md) | Every table, column, constraint and index |
-| [Supabase Setup](backend/docs/SUPABASE_SETUP.md) | Connection, SSL and environment variables |
-| [Database Security Runbook](backend/docs/database/security/README.md) | Roles, migration windows, rollbacks, audit |
+| [Archived Supabase cleanup](backend/docs/archive/supabase/README.md) | Removing what was provisioned in the former Supabase project |
 | [Phase 2 Completion Report](backend/docs/PHASE_2_COMPLETION_REPORT.md) | What was delivered, and the evidence |
-| [Backend README](backend/README.md) | Profiles, commands, troubleshooting |
+| [Backend README](backend/README.md) | Profiles, sign-in, API, commands, troubleshooting |
 
 ---
 

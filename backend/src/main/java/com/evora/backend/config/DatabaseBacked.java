@@ -8,12 +8,12 @@ import java.lang.annotation.Target;
 import org.springframework.context.annotation.Profile;
 
 /**
- * Marks components that need JPA repositories. They are skipped by the database-free {@code local} profile
- * and by the Flyway-only {@code migrate} job, which create no application DataSource.
+ * Marks components that need JPA repositories. They are skipped by the database-free {@code local} profile,
+ * which creates no DataSource.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
-@Profile("!local & !migrate")
+@Profile("!local")
 public @interface DatabaseBacked {
 }

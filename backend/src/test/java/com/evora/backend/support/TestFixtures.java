@@ -19,7 +19,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Builders for valid, transient entities. Every call uses fresh UUIDs, so tests sharing one
@@ -30,16 +29,9 @@ public final class TestFixtures {
     private TestFixtures() {
     }
 
-    /** Inserts a row into the local {@code auth.users} stub (as superuser) and returns its id. */
-    public static UUID createAuthUser(JdbcTemplate superuser) {
-        UUID id = UUID.randomUUID();
-        superuser.update("INSERT INTO auth.users (id, email) VALUES (?, ?)", id, id + "@example.test");
-        return id;
-    }
-
-    public static UserProfile profile(UUID authUserId) {
-        UserProfile profile = new UserProfile(authUserId);
-        profile.setDisplayName("Driver " + authUserId.toString().substring(0, 8));
+    public static UserProfile profile(UUID userId) {
+        UserProfile profile = new UserProfile(userId);
+        profile.setDisplayName("Driver " + userId.toString().substring(0, 8));
         return profile;
     }
 

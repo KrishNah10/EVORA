@@ -1,6 +1,6 @@
 # EVORA — Technology Stack Specification
 
-> **Status:** **Approved Architecture Stack.** Aligned across mobile frontend, Spring Boot backend, Supabase cloud services, and local development tooling.
+> **Status:** **Approved Architecture Stack.** Aligned across mobile frontend, Spring Boot backend, self-hosted identity (Keycloak), and local development tooling. Supabase was dropped in Phase 3; production hosting is not decided yet.
 
 ## 1. Approved Stack Overview
 
@@ -9,10 +9,10 @@
 | **Mobile Frontend** | **React Native + Expo** (TypeScript, Android) | Cross-platform mobile codebase targeting Android for offline-first EV navigation, battery tracking, and journey recovery. |
 | **Offline Mobile Persistence** | **SQLite** | Local on-device storage for offline journeys, vehicle profiles, cached charging station metadata, and outbound sync queues. |
 | **Backend Runtime & API** | **Java 25 + Spring Boot 4.2.0** | Modular, strongly typed REST API backend using Spring Web MVC, Spring Data JPA, Jakarta Bean Validation, and Spring Boot Actuator, built via Maven Wrapper (`mvnw.cmd`). |
-| **Authentication** | **Supabase Auth** (`auth.users`) | Managed user identity, authentication, and JWT issuance; validated by Spring Security on backend API requests. |
-| **Cloud Database** | **Supabase PostgreSQL** | Managed PostgreSQL hosting the private `evora` schema, enforcing relational integrity and referencing `auth.users(id)` via `evora.user_profiles`. |
+| **Authentication** | **Keycloak 26** (OpenID Connect, realm `evora`) | User identity, registration, login and JWT issuance (authorization code + PKCE for the mobile app); tokens validated by Spring Security on backend API requests. |
+| **Database** | **PostgreSQL 17** | Hosts the private `evora` schema and enforces relational integrity. Local: Docker; production host to be decided. |
 | **Database Migrations** | **Flyway** | Versioned, repeatable SQL schema migrations (`src/main/resources/db/migration/`) paired with Hibernate `ddl-auto: validate`. |
-| **Local Development Database** | **Docker PostgreSQL 17** (`compose.yaml`) | Reproducible local `evora_dev` PostgreSQL 17 instance with persistent Docker volume and `pg_isready` healthchecks. |
+| **Local Development Services** | **Docker Compose** (`compose.yaml`) | PostgreSQL 17 (`evora_dev`, `pg_isready` healthcheck) and Keycloak (realm imported from `backend/keycloak/`), each with a persistent volume. |
 | **Version Control** | **Git + GitHub** | Protected `main` baseline with `feature/*` branches, Conventional Commits, and PR verification gates. |
 
 ## 2. Architectural & Operational Alignment
@@ -26,8 +26,8 @@
 - Environment profiles isolate database-free local smoke tests (`local` default profile) from PostgreSQL + Flyway execution (`dev` profile).
 - All domain logic, battery-aware calculations, agentic recommendations, and backend sync reconciliation live inside the modular Spring Boot service.
 
-### 2.3 Database & Auth: Supabase Auth + Supabase PostgreSQL + Flyway + Docker PostgreSQL 17
-- **Supabase Auth** manages credentials and authentication tokens; `evora.user_profiles` links 1:1 to `auth.users(id)` without duplicating passwords or auth secrets.
-- The `evora` schema remains private behind the Spring Boot API (excluded from direct Supabase Data API exposure).
-- **Flyway** manages `evora.*` schema DDL incrementally (`V1` creates the `evora` schema; `V2`–`V5` will establish the 9-entity domain model).
-- Local development uses **Docker PostgreSQL 17** (`postgres:17-alpine`) configured in `backend/compose.yaml` with credentials supplied via gitignored `backend/.env`.
+### 2.3 Database & Auth: Keycloak + PostgreSQL 17 + Flyway
+- **Keycloak** manages credentials and issues tokens; `evora.user_profiles.id` is the Keycloak user id (token `sub`), and the database stores no passwords or auth secrets.
+- The `evora` schema remains private behind the Spring Boot API; `PUBLIC` has no access.
+- **Flyway** manages `evora.*` schema DDL incrementally (`V1` creates the `evora` schema; `V2`–`V5` establish the 9-entity domain model).
+- Local development uses **Docker PostgreSQL 17** (`postgres:17-alpine`) and **Keycloak** configured in `backend/compose.yaml`, with credentials supplied via gitignored `backend/.env`.
