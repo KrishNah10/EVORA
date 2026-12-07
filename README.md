@@ -62,7 +62,7 @@ Most navigation apps treat an EV like a petrol car with a smaller tank and assum
 | **5** | Battery intelligence · telemetry · agentic recommendations | ⏳ Planned |
 | **6** | End-to-end verification and production hardening | ⏳ Planned |
 
-<sub>² Auth, profile, vehicle and battery-spec APIs are built and tested (68 tests); stations, journeys, sessions and consumption APIs are next.</sub>
+<sub>² Auth, profile, vehicle, battery-spec, station-discovery and journey/route APIs are built and tested (92 tests); charging-session and battery-consumption APIs are next.</sub>
 
 <sub>¹ Phase 2 originally targeted Supabase. EVORA has since moved to self-hosted PostgreSQL 17 and Keycloak; the schema is unchanged. Where production runs is still to be decided.</sub>
 
@@ -72,8 +72,8 @@ Most navigation apps treat an EV like a petrol car with a smaller tank and assum
 - ✅ **Database:** 9 tables in a private `evora` schema on PostgreSQL 17 (Docker). Composite foreign keys make cross-user references impossible, and deleting a user profile cascades through all of that user's data.
 - ✅ **Sign-in:** a local Keycloak realm (`evora`) for registration and login; the mobile client uses the authorization code flow with PKCE.
 - ✅ **Mobile:** an Expo + TypeScript app with the EVORA design system (tokens, `AppButton`, `AppCard`, `AppBadge`, `AppText`) and a status screen.
-- ✅ **API (Phase 3, step 1):** Keycloak access-token validation, `/api/v1/me`, owner-scoped vehicle CRUD, battery-spec catalog, problem-details errors, OpenAPI document.
-- ⏳ **Not built yet:** station/journey/session APIs, routing, charging-stop optimisation, offline corridors, the AI co-pilot, and the mobile ↔ API integration. These are the phases ahead.
+- ✅ **API (Phase 3):** Keycloak access-token validation, `/api/v1/me`, owner-scoped vehicle CRUD, battery-spec catalog, charging-station search, journeys with status lifecycle and versioned route snapshots, problem-details errors, OpenAPI document.
+- ⏳ **Not built yet:** charging-session and consumption APIs, route computation, charging-stop optimisation, offline corridors, the AI co-pilot, and the mobile ↔ API integration. These are the phases ahead.
 
 ---
 
@@ -232,7 +232,7 @@ cd backend
 .\mvnw.cmd verify
 ```
 
-**68 tests.** The integration tests start throwaway PostgreSQL 17 containers set up like `compose.yaml` and sign test tokens with an in-memory key. They never touch your local development database or Keycloak.
+**92 tests.** The integration tests start throwaway PostgreSQL 17 containers set up like `compose.yaml` and sign test tokens with an in-memory key. They never touch your local development database or Keycloak.
 
 | Suite | Proves |
 |---|---|
@@ -241,6 +241,7 @@ cd backend
 | `RepositoryIntegrationTest` | All 9 entities round-trip; every user-owned read is scoped to its owner |
 | `ApiSecurityIntegrationTest` · `CorsConfiguredIntegrationTest` | Only valid access tokens get in; 11 kinds of bad token are rejected; hardened headers and CORS |
 | `ProfileApiIntegrationTest` · `VehicleApiIntegrationTest` | Users only ever see and change their own data; validation and conflicts return clean errors |
+| `StationApiIntegrationTest` · `JourneyApiIntegrationTest` | Station search filters and limits; journeys follow the status lifecycle, stay private, and keep one selected route |
 
 ---
 

@@ -35,7 +35,10 @@ This roadmap enforces strict phase gating. Progress is tracked against verified 
 - **Step 1b — Drop Supabase; local PostgreSQL + Keycloak (`COMPLETED` locally on `refactor/remove-supabase-local-postgres`):**
   - Single local login `evora_app` (Flyway + application); Supabase profiles, role scripts and the `auth.users` FK removed.
   - Keycloak 26.8 in Docker Compose (realm `evora`, public client `evora-mobile` with code flow + PKCE); the API validates its tokens via JWKS (RS256/ES256; `iss`, `aud` contains `evora-api`, UUID `sub`), fail-closed when unconfigured, stateless, default security headers, opt-in CORS. 68 automated tests, plus a live Keycloak-to-API check.
-- **Step 2 — Charging station discovery, journeys, charging sessions, battery consumption APIs (`NOT STARTED`).**
+- **Step 2a — Station discovery, journeys and route snapshots (`COMPLETED` locally on `feature/phase3-stations-journeys`; not deployed):**
+  - Bounding-box station search (connector/power filters, capped box and page size, `truncated` flag) and station detail.
+  - Owner-scoped journeys: plan edits while `PLANNED`, enforced status transitions, offline start/completion times, soft delete. Versioned route snapshots with one selected route per journey. 92 automated tests.
+- **Step 2b — Charging sessions and battery consumption APIs (`NOT STARTED`).**
 - **Step 3 — Battery-spec catalog seed data (`NOT STARTED`):** needs curated, source-attributed specifications and a new migration.
 - **Production hosting (`NOT DECIDED`):** where PostgreSQL and Keycloak run in production (self-hosted or managed), with TLS, backups and a production Keycloak setup (not `start-dev`).
 - **Account deletion (`NOT STARTED`):** remove a user's EVORA data when their Keycloak account is deleted.

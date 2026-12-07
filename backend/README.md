@@ -222,12 +222,30 @@ a request body is ignored. When `EVORA_JWT_JWKS_URI` is blank, every token is re
 | `DELETE` | `/api/v1/vehicles/{id}` | Soft delete (tombstone kept for offline sync) |
 | `GET` | `/api/v1/battery-specs?category=` | Verified battery-spec catalog (read-only) |
 | `GET` | `/api/v1/battery-specs/{id}` | One specification |
+| `GET` | `/api/v1/stations?minLat=&maxLat=&minLon=&maxLon=` | Stations in a bounding box (at most 2° per side), sorted by name. Optional `connectorType`, `minPowerKw` (a station matches when any one connector meets both) and `limit` (default 100, max 200). The response has `truncated: true` when more stations matched |
+| `GET` | `/api/v1/stations/{id}` | One station with its connectors |
+| `GET` | `/api/v1/journeys` | Caller's journeys, most recently updated first (soft-deleted ones excluded) |
+| `POST` | `/api/v1/journeys` | Plan a journey for one of the caller's vehicles; target arrival SoC defaults to the vehicle's reserve |
+| `GET` | `/api/v1/journeys/{id}` | One journey |
+| `PATCH` | `/api/v1/journeys/{id}` | Edit the plan (only while `PLANNED`), change `journeyStatus`, or record offline start/completion times |
+| `DELETE` | `/api/v1/journeys/{id}` | Soft delete; its routes are no longer reachable |
+| `GET` | `/api/v1/journeys/{id}/routes` | Route snapshots, by version |
+| `POST` | `/api/v1/journeys/{id}/routes` | Add a route snapshot (next version); the first route, or one sent with `selected: true`, becomes the selected route |
+| `GET` | `/api/v1/journeys/{id}/routes/{routeId}` | One route snapshot |
+| `POST` | `/api/v1/journeys/{id}/routes/{routeId}/select` | Make this the journey's selected route |
 
 - **Errors** are RFC 9457 problem details (`application/problem+json`). Validation errors add an `errors`
   array of `{field, message}`. Database constraint failures return a fixed `409` message with no SQL details.
 - **Sync metadata:** every mutation increments `syncVersion`. Clients may send `clientUpdatedAt`.
 - **OpenAPI contract:** `GET /v3/api-docs` (served by the `dev` profile only).
 - **CORS:** off unless `EVORA_CORS_ALLOWED_ORIGINS` lists exact origins. Native mobile apps do not need it.
+- **Journey status:** `PLANNED → ACTIVE | CANCELLED`; `ACTIVE`, `PAUSED` and `RECOVERED_OFFLINE` move between
+  each other and to `COMPLETED` or `CANCELLED`, which are final. Any other change is a `400`. Entering `ACTIVE`
+  or `COMPLETED` stamps the start or completion time unless the client already sent one (offline trips);
+  client times may not be more than 5 minutes in the future. Routes cannot be added to a finished journey.
+- **Ownership in request bodies:** a `vehicleId` that is not one of the caller's live vehicles is a `400`
+  (it does not reveal whether the vehicle exists).
+- **Station catalog:** shared and read-only through the API; it has no data until a station feed is imported.
 - **Battery-spec catalog:** the table has no owner column, so the API cannot create specs. The catalog is
   seeded by operators, and it is empty until curated data is added in a new migration.
 
@@ -241,13 +259,15 @@ Run compile, all tests, and package build using Maven Wrapper:
 .\mvnw.cmd package
 ```
 
-`.\mvnw.cmd test` runs 68 tests. Besides the unit, MVC and context tests, the integration tests start a **disposable** `postgres:17-alpine` container through Testcontainers, so **Docker Desktop must be running**. It is set up like `compose.yaml`: `evora_app` runs Flyway and the application. They verify:
+`.\mvnw.cmd test` runs 92 tests. Besides the unit, MVC and context tests, the integration tests start a **disposable** `postgres:17-alpine` container through Testcontainers, so **Docker Desktop must be running**. It is set up like `compose.yaml`: `evora_app` runs Flyway and the application. They verify:
 
 - `MigrationIntegrationTest`: `V1`–`V5` order, the exact table set, `user_profiles` as the root table, no `PUBLIC` access to `evora`, RLS state, and the invariant trigger functions.
 - `ReferentialIntegrityIntegrationTest`: cross-tenant composite FKs, column-list `SET NULL`, the deferred invariants, the `user_profiles` cascade, `CHECK` and partial unique constraints.
 - `RepositoryIntegrationTest`: every repository through JPA (after Hibernate `validate`), owner scoping, `jsonb` and enum round trips.
 - `ApiSecurityIntegrationTest`, `CorsConfiguredIntegrationTest`: public vs protected endpoints, 11 kinds of rejected token (expired, wrong issuer or realm, missing or wrong audience, ID token, foreign key, `alg: none`, ...), security headers, no session cookie, CORS, problem-details errors, and the OpenAPI document.
 - `OidcJwtDecodersTest`: fail-closed and startup checks, and display names from the standard OIDC claims.
+- `StationApiIntegrationTest`: bounding-box search, connector and power filters, stable ordering, truncation, and the box and limit checks.
+- `JourneyApiIntegrationTest`: journey defaults and rounding, vehicle ownership in the body, cross-user `404`s, the status lifecycle and offline times, soft-delete tombstones, and versioned routes with a single selected route.
 - `ProfileApiIntegrationTest`, `VehicleApiIntegrationTest`: lazy profile provisioning, cross-user isolation (`404`), owner taken only from the token, default-vehicle switching, validation, `409` conflicts, soft delete, and the read-only spec catalog. Tokens are signed with an in-memory ES256 key and verified by the production decoder.
 
 These tests never touch `evora-postgres-dev`, Keycloak, or the local volumes.
