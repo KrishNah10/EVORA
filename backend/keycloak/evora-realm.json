@@ -20,13 +20,15 @@
   "passwordPolicy": "length(12) and maxLength(128) and notUsername and notEmail",
   "defaultSignatureAlgorithm": "RS256",
   "accessTokenLifespan": 300,
+  "revokeRefreshToken": false,
+  "refreshTokenMaxReuse": 0,
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 36000,
   "clients": [
     {
       "clientId": "evora-mobile",
       "name": "EVORA mobile app",
-      "description": "Public client for the Expo app: authorization code flow with PKCE (S256) only.",
+      "description": "Public client for the Expo app: authorization code flow with PKCE (S256) only. exp://* redirect URIs are restricted to this development realm.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
@@ -36,13 +38,13 @@
       "serviceAccountsEnabled": false,
       "frontchannelLogout": true,
       "redirectUris": [
-        "evora://*",
+        "evora://oauth/callback",
         "exp://*"
       ],
       "webOrigins": [],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "evora://*##exp://*",
+        "post.logout.redirect.uris": "evora://oauth/callback##exp://*",
         "oauth2.device.authorization.grant.enabled": "false",
         "oidc.ciba.grant.enabled": "false"
       },

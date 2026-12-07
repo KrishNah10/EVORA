@@ -1,7 +1,9 @@
 package com.evora.backend.support;
 
+import com.evora.backend.config.PublicCatalogRateLimitFilter;
 import com.evora.backend.security.OidcJwtDecoders;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -22,6 +24,16 @@ public abstract class AbstractApiIntegrationTest extends AbstractPostgresIntegra
 
     @Autowired
     protected MockMvc mvc;
+
+    @Autowired(required = false)
+    private PublicCatalogRateLimitFilter publicCatalogRateLimitFilter;
+
+    @BeforeEach
+    void resetRateLimitBuckets() {
+        if (publicCatalogRateLimitFilter != null) {
+            publicCatalogRateLimitFilter.resetBuckets();
+        }
+    }
 
     /** A new identity (token subject) that has never called the API. */
     protected static UUID newUser() {

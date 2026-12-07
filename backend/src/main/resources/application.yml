@@ -23,6 +23,14 @@ evora:
     cors:
       # Comma-separated exact origins for browser clients (e.g. Expo web). Native mobile apps need none.
       allowed-origins: ${EVORA_CORS_ALLOWED_ORIGINS:}
+  cache:
+    battery-spec-max-age: ${EVORA_BATTERY_SPEC_CACHE_MAX_AGE:300s}
+    station-max-age: ${EVORA_STATION_CACHE_MAX_AGE:60s}
+  rate-limit:
+    public-catalog:
+      enabled: ${EVORA_PUBLIC_CATALOG_RATE_LIMIT_ENABLED:true}
+      requests-per-minute: ${EVORA_PUBLIC_CATALOG_RATE_LIMIT_RPM:60}
+      burst-capacity: ${EVORA_PUBLIC_CATALOG_RATE_LIMIT_BURST:20}
 
 server:
   port: ${SERVER_PORT:8080}

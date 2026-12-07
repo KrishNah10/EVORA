@@ -1,9 +1,11 @@
 package com.evora.backend.api;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -25,14 +27,36 @@ import org.springframework.http.MediaType;
 class ApiSecurityIntegrationTest extends AbstractApiIntegrationTest {
 
     @Test
-    void healthProbesArePublic() throws Exception {
+    void healthProbesArePublicAndIgnoreInvalidAuthorizationHeader() throws Exception {
         mvc.perform(get("/api/v1/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
+        mvc.perform(get("/api/v1/health").header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
         mvc.perform(get("/actuator/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
     }
 
     @Test
+    void publicCatalogEndpointsIgnoreMissingExpiredOrMalformedBearerTokens() throws Exception {
+        String expired = "Bearer " + TestJwt.forUser(UUID.randomUUID())
+                .expiresAt(Instant.now().minusSeconds(120)).sign();
+        for (String path : new String[] {
+                "/api/v1/battery-specs",
+                "/api/v1/stations?minLat=10&maxLat=11&minLon=70&maxLon=71"}) {
+            mvc.perform(get(path)).andExpect(status().isOk());
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt"))
+                    .andExpect(status().isOk());
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, expired))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(post("/api/v1/battery-specs").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/stations").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void apiRequiresBearerToken() throws Exception {
-        for (String path : new String[] {"/api/v1/me", "/api/v1/vehicles", "/api/v1/battery-specs",
+        for (String path : new String[] {"/api/v1/me", "/api/v1/vehicles",
                 "/api/v1/journeys", "/api/v1/charging-sessions", "/api/v1/battery-records/latest?vehicleId="
                         + UUID.randomUUID()}) {
             mvc.perform(get(path))
@@ -112,6 +136,15 @@ class ApiSecurityIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/me']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/charging-sessions']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/battery-records']").exists())
-                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"));
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.security[0].bearerAuth").isArray())
+                .andExpect(jsonPath("$.paths['/api/v1/health'].get.security", empty()))
+                .andExpect(jsonPath("$.paths['/api/v1/battery-specs'].get.security", empty()))
+                .andExpect(jsonPath("$.paths['/api/v1/battery-specs/{specId}'].get.security", empty()))
+                .andExpect(jsonPath("$.paths['/api/v1/stations'].get.security", empty()))
+                .andExpect(jsonPath("$.paths['/api/v1/stations/{stationId}'].get.security", empty()))
+                .andExpect(jsonPath("$.paths['/api/v1/vehicles'].get.security").doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.BatterySpecResponse.required").isArray())
+                .andExpect(jsonPath("$.components.schemas.StationResponse.required").isArray());
     }
 }

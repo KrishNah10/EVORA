@@ -2,6 +2,7 @@ package com.evora.backend.controller;
 
 import com.evora.backend.dto.HealthResponse;
 import com.evora.backend.service.HealthService;
+import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,6 +27,7 @@ public class HealthController {
      * @return HTTP 200 with application status payload
      */
     @GetMapping
+    @Operation(summary = "Check API availability", security = {})
     public ResponseEntity<HealthResponse> getHealth() {
         return ResponseEntity.ok(healthService.getHealthStatus());
     }

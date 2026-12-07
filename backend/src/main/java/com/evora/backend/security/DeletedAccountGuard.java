@@ -32,6 +32,9 @@ public class DeletedAccountGuard implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        if (HttpMethod.GET.matches(request.getMethod()) && isPublicGetUri(request.getRequestURI())) {
+            return true;
+        }
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) {
             return true;
@@ -43,5 +46,13 @@ public class DeletedAccountGuard implements HandlerInterceptor {
             throw new AccountDeletedException();
         }
         return true;
+    }
+
+    private static boolean isPublicGetUri(String uri) {
+        return "/api/v1/health".equals(uri)
+                || "/api/v1/battery-specs".equals(uri)
+                || uri.startsWith("/api/v1/battery-specs/")
+                || "/api/v1/stations".equals(uri)
+                || uri.startsWith("/api/v1/stations/");
     }
 }

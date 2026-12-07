@@ -145,8 +145,16 @@ class StationApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void stationsRequireAuthentication() throws Exception {
+    void stationsArePublicIgnoreAuthorizationAndExposeSeparateCacheControl() throws Exception {
         mvc.perform(get("/api/v1/stations?minLat=10&maxLat=11&minLon=70&maxLon=71"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string(HttpHeaders.CACHE_CONTROL, org.hamcrest.Matchers.containsString("max-age=60")));
+        mvc.perform(get("/api/v1/stations?minLat=10&maxLat=11&minLon=70&maxLon=71")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer expired.or.invalid"))
+                .andExpect(status().isOk());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/stations")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
     }
 
