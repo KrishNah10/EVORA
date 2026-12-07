@@ -12,7 +12,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Full HTTP stack (real security filter chain, validation, error handling) over the role-separated
+ * Full HTTP stack (real security filter chain, validation, error handling) over the disposable
  * PostgreSQL 17 database of {@link AbstractPostgresIntegrationTest}. Bearer tokens are verified by the
  * production decoder against an in-memory key ({@link TestJwt}).
  */
@@ -23,9 +23,9 @@ public abstract class AbstractApiIntegrationTest extends AbstractPostgresIntegra
     @Autowired
     protected MockMvc mvc;
 
-    /** A new Supabase Auth user (row in the local {@code auth.users} stub). */
-    protected static UUID newAuthUser() {
-        return TestFixtures.createAuthUser(DATABASE.superuserJdbc());
+    /** A new identity (token subject) that has never called the API. */
+    protected static UUID newUser() {
+        return UUID.randomUUID();
     }
 
     protected static String bearer(UUID userId) {

@@ -9,7 +9,7 @@ import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
 /**
- * Profiles are keyed by the authenticated Supabase user id (JWT {@code sub}), so lookups by id are
+ * Profiles are keyed by the authenticated user id (JWT {@code sub}), so lookups by id are
  * inherently owner-scoped. Only the operations the application needs are exposed.
  */
 public interface UserProfileRepository extends Repository<UserProfile, UUID> {

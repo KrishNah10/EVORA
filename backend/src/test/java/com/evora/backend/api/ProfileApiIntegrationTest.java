@@ -18,7 +18,7 @@ class ProfileApiIntegrationTest extends AbstractApiIntegrationTest {
 
     @Test
     void firstRequestProvisionsProfileFromTokenMetadata() throws Exception {
-        UUID user = newAuthUser();
+        UUID user = newUser();
         String token = TestJwt.forUser(user).fullName("Asha Menon").email("asha@example.test").bearer();
 
         String first = mvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, token))
@@ -35,13 +35,13 @@ class ProfileApiIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(second).isEqualTo(first);
-        assertThat(DATABASE.superuserJdbc().queryForObject(
+        assertThat(DATABASE.jdbc().queryForObject(
                 "SELECT count(*) FROM evora.user_profiles WHERE id = ?", Long.class, user)).isEqualTo(1L);
     }
 
     @Test
     void displayNameFallsBackToEmailLocalPart() throws Exception {
-        UUID user = newAuthUser();
+        UUID user = newUser();
         mvc.perform(get("/api/v1/me")
                         .header(HttpHeaders.AUTHORIZATION, TestJwt.forUser(user).email("ravi.k@example.test").bearer()))
                 .andExpect(status().isOk())
@@ -50,7 +50,7 @@ class ProfileApiIntegrationTest extends AbstractApiIntegrationTest {
 
     @Test
     void patchUpdatesPreferencesAndAdvancesSyncVersion() throws Exception {
-        UUID user = newAuthUser();
+        UUID user = newUser();
         mvc.perform(patch("/api/v1/me")
                         .header(HttpHeaders.AUTHORIZATION, bearer(user))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -70,7 +70,7 @@ class ProfileApiIntegrationTest extends AbstractApiIntegrationTest {
 
     @Test
     void patchRejectsInvalidValues() throws Exception {
-        UUID user = newAuthUser();
+        UUID user = newUser();
         String token = bearer(user);
         expectFieldError(token, "{\"timezone\": \"Mars/Olympus\"}", "timezone");
         expectFieldError(token, "{\"preferredCurrency\": \"inr\"}", "preferredCurrency");
@@ -83,14 +83,6 @@ class ProfileApiIntegrationTest extends AbstractApiIntegrationTest {
         mvc.perform(patch("/api/v1/me").header(HttpHeaders.AUTHORIZATION, token)
                         .contentType(MediaType.APPLICATION_JSON).content("{not json"))
                 .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void tokenForUnknownAuthUserCannotCreateProfile() throws Exception {
-        // auth.users has no such row: the P001 foreign key refuses the profile.
-        mvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, bearer(UUID.randomUUID())))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value("The request conflicts with existing data."));
     }
 
     private void expectFieldError(String token, String body, String field) throws Exception {

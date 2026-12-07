@@ -11,7 +11,7 @@ import com.evora.backend.entity.enums.DistanceUnit;
 import java.util.UUID;
 
 /**
- * EVORA profile of a Supabase Auth user. {@code id} equals {@code auth.users.id} (JWT {@code sub}).
+ * EVORA profile of a signed-in user. {@code id} equals the identity provider subject (JWT {@code sub}).
  * <p>Maps {@code evora.user_profiles} (Flyway-managed; see {@code db/migration}).
  */
 @Entity

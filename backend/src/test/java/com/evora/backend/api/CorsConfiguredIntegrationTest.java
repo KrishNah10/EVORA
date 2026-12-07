@@ -26,7 +26,7 @@ class CorsConfiguredIntegrationTest extends AbstractApiIntegrationTest {
 
         mvc.perform(get("/api/v1/vehicles")
                         .header(HttpHeaders.ORIGIN, "https://app.evora.test")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(newAuthUser())))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(newUser())))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "https://app.evora.test"));
     }

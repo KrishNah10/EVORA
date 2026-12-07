@@ -72,7 +72,7 @@ class ApiSecurityIntegrationTest extends AbstractApiIntegrationTest {
 
     @Test
     void validTokenIsAcceptedAndResponseIsHardened() throws Exception {
-        mvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, bearer(newAuthUser())))
+        mvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, bearer(newUser())))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                 .andExpect(header().string("X-Frame-Options", "DENY"))
@@ -93,7 +93,7 @@ class ApiSecurityIntegrationTest extends AbstractApiIntegrationTest {
 
     @Test
     void errorsAreProblemDetailsWithoutInternals() throws Exception {
-        mvc.perform(get("/api/v1/vehicles/not-a-uuid").header(HttpHeaders.AUTHORIZATION, bearer(newAuthUser())))
+        mvc.perform(get("/api/v1/vehicles/not-a-uuid").header(HttpHeaders.AUTHORIZATION, bearer(newUser())))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(400))

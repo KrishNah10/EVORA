@@ -11,10 +11,6 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - evora_postgres_data:/var/lib/postgresql/data
-      # Local-only bootstrap (auth.users stub + evora_migrator / evora_app_runtime roles).
-      # PostgreSQL runs these ONLY when the data volume is empty (first start). An existing
-      # volume is never touched; upgrade it by hand: docs/database/security/README.md section 4.
-      - ./docs/database/security/local/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-evora_app} -d ${POSTGRES_DB:-evora_dev}"]
       interval: 5s

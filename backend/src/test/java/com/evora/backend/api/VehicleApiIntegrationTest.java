@@ -37,7 +37,7 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        owner = newAuthUser();
+        owner = newUser();
         ownerToken = bearer(owner);
         specId = specs.save(TestFixtures.spec()).getId();
     }
@@ -76,23 +76,23 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, "/api/v1/vehicles/" + clientId))
                 .andExpect(jsonPath("$.id").value(clientId.toString()));
         createVehicle(ownerToken, body).andExpect(status().isConflict());
-        createVehicle(bearer(newAuthUser()), body).andExpect(status().isConflict());
+        createVehicle(bearer(newUser()), body).andExpect(status().isConflict());
     }
 
     @Test
     void ownerComesFromTokenNeverFromBody() throws Exception {
-        UUID victim = newAuthUser();
+        UUID victim = newUser();
         String id = idOf(createVehicle(ownerToken, """
                 {"batterySpecId": "%s", "nickname": "Mine", "userId": "%s"}
                 """.formatted(specId, victim)).andExpect(status().isCreated()));
-        assertThat(DATABASE.superuserJdbc().queryForObject(
+        assertThat(DATABASE.jdbc().queryForObject(
                 "SELECT user_id FROM evora.vehicles WHERE id = ?::uuid", UUID.class, id)).isEqualTo(owner);
     }
 
     @Test
     void otherUsersCannotReadChangeOrDeleteAVehicle() throws Exception {
         String id = idOf(createVehicle(ownerToken, minimal("Private")));
-        String intruder = bearer(newAuthUser());
+        String intruder = bearer(newUser());
 
         mvc.perform(get("/api/v1/vehicles/" + id).header(HttpHeaders.AUTHORIZATION, intruder))
                 .andExpect(status().isNotFound());
@@ -181,7 +181,7 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
         String vin = "MA1TEST" + UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase();
         String body = "{\"batterySpecId\": \"%s\", \"nickname\": \"V\", \"vin\": \"%s\"}".formatted(specId, vin);
         createVehicle(ownerToken, body).andExpect(status().isCreated());
-        createVehicle(bearer(newAuthUser()), body)
+        createVehicle(bearer(newUser()), body)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("The request conflicts with existing data."));
     }
@@ -198,7 +198,7 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
         mvc.perform(get("/api/v1/vehicles").header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(jsonPath("$", hasSize(0)));
 
-        Map<String, Object> row = DATABASE.superuserJdbc().queryForMap(
+        Map<String, Object> row = DATABASE.jdbc().queryForMap(
                 "SELECT deleted_at, is_default, sync_version FROM evora.vehicles WHERE id = ?::uuid", id);
         assertThat(row.get("deleted_at")).isNotNull();
         assertThat(row.get("is_default")).isEqualTo(false);
