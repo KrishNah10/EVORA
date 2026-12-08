@@ -7,6 +7,7 @@ import { AppErrorBoundary } from '../components/feedback';
 import { DatabaseProvider } from '../data/local';
 import { AuthProvider } from '../services/auth';
 import { setupOnlineManager } from '../services/network/netinfo';
+import { SyncProvider } from '../services/sync';
 import { colors } from '../theme';
 
 const queryClient = new QueryClient({
@@ -34,18 +35,20 @@ export default function RootLayout() {
         <DatabaseProvider>
           <AuthProvider>
             <QueryClientProvider client={queryClient}>
-              <StatusBar style="light" />
-              <Stack
-                screenOptions={{
-                  headerStyle: { backgroundColor: colors.background.background },
-                  headerTintColor: colors.text.primary,
-                  contentStyle: { backgroundColor: colors.background.background },
-                }}
-              >
-                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                <Stack.Screen name="journey/[id]" options={{ title: 'Journey Details' }} />
-                <Stack.Screen name="station/[id]" options={{ title: 'Charging Station' }} />
-              </Stack>
+              <SyncProvider>
+                <StatusBar style="light" />
+                <Stack
+                  screenOptions={{
+                    headerStyle: { backgroundColor: colors.background.background },
+                    headerTintColor: colors.text.primary,
+                    contentStyle: { backgroundColor: colors.background.background },
+                  }}
+                >
+                  <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                  <Stack.Screen name="journey/[id]" options={{ title: 'Journey Details' }} />
+                  <Stack.Screen name="station/[id]" options={{ title: 'Charging Station' }} />
+                </Stack>
+              </SyncProvider>
             </QueryClientProvider>
           </AuthProvider>
         </DatabaseProvider>

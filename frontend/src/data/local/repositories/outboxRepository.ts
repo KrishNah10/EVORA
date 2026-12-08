@@ -273,29 +273,27 @@ export async function listOpenSyncConflicts(
 }
 
 export async function resolveConflictRow(
-  db: DatabaseExecutor,
+  txn: DatabaseExecutor,
   conflictId: string,
   resolutionStatus: 'ACCEPTED_SERVER' | 'OVERWROTE_WITH_LOCAL',
   nowIso: string = new Date().toISOString(),
 ): Promise<void> {
-  await db.withExclusiveTransactionAsync(async (txn) => {
-    const row = await txn.getFirstAsync<Record<string, unknown>>(
-      `SELECT outbox_id FROM sync_conflicts WHERE conflict_id = ?`,
-      [conflictId],
-    );
-    await txn.runAsync(
-      `UPDATE sync_conflicts SET resolution_status = ?, resolved_at = ? WHERE conflict_id = ?`,
-      [resolutionStatus, nowIso, conflictId],
-    );
-    if (row?.outbox_id) {
-      if (resolutionStatus === 'ACCEPTED_SERVER') {
-        await txn.runAsync(`DELETE FROM sync_outbox WHERE outbox_id = ?`, [String(row.outbox_id)]);
-      } else {
-        await txn.runAsync(
-          `UPDATE sync_outbox SET status = 'CANCELLED', updated_at = ? WHERE outbox_id = ?`,
-          [nowIso, String(row.outbox_id)],
-        );
-      }
+  const row = await txn.getFirstAsync<Record<string, unknown>>(
+    `SELECT outbox_id FROM sync_conflicts WHERE conflict_id = ?`,
+    [conflictId],
+  );
+  await txn.runAsync(
+    `UPDATE sync_conflicts SET resolution_status = ?, resolved_at = ? WHERE conflict_id = ?`,
+    [resolutionStatus, nowIso, conflictId],
+  );
+  if (row?.outbox_id) {
+    if (resolutionStatus === 'ACCEPTED_SERVER') {
+      await txn.runAsync(`DELETE FROM sync_outbox WHERE outbox_id = ?`, [String(row.outbox_id)]);
+    } else {
+      await txn.runAsync(
+        `UPDATE sync_outbox SET status = 'CANCELLED', updated_at = ? WHERE outbox_id = ?`,
+        [nowIso, String(row.outbox_id)],
+      );
     }
-  });
+  }
 }
