@@ -186,4 +186,48 @@ class SyncChangesApiIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(jsonPath("$.nextCursor").value(0))
                 .andExpect(jsonPath("$.minAvailableCursor").value(3));
     }
+
+    @Test
+    void repeatedUpdatesFollowedBySoftDeleteConvergeCleanlyAcrossPagination() throws Exception {
+        UUID vehicleId = UUID.randomUUID();
+        mvc.perform(post("/api/v1/vehicles").header(HttpHeaders.AUTHORIZATION, tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\": \"%s\", \"batterySpecId\": \"%s\", \"nickname\": \"V1\"}"
+                                .formatted(vehicleId, specId)))
+                .andExpect(status().isCreated());
+
+        mvc.perform(patch("/api/v1/vehicles/" + vehicleId).header(HttpHeaders.AUTHORIZATION, tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedSyncVersion\": 1, \"nickname\": \"V2\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/api/v1/vehicles/" + vehicleId).header(HttpHeaders.AUTHORIZATION, tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedSyncVersion\": 2, \"nickname\": \"V3\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(delete("/api/v1/vehicles/" + vehicleId).param("expectedSyncVersion", "3")
+                        .header(HttpHeaders.AUTHORIZATION, tokenA))
+                .andExpect(status().isNoContent());
+
+        // Page 1 (limit 2): profile seq 1 + vehicle create seq 2
+        mvc.perform(get("/api/v1/sync/changes?cursor=0&limit=2").header(HttpHeaders.AUTHORIZATION, tokenA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nextCursor").value(2))
+                .andExpect(jsonPath("$.hasMore").value(true))
+                .andExpect(jsonPath("$.changes", hasSize(2)))
+                .andExpect(jsonPath("$.changes[1].entityType").value("VEHICLE"))
+                .andExpect(jsonPath("$.changes[1].operation").value("UPSERT"));
+
+        // Page 2 (limit 3 from cursor 2): two updates (seq 3, 4) + trailing DELETE tombstone (seq 5)
+        mvc.perform(get("/api/v1/sync/changes?cursor=2&limit=3").header(HttpHeaders.AUTHORIZATION, tokenA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nextCursor").value(5))
+                .andExpect(jsonPath("$.hasMore").value(false))
+                .andExpect(jsonPath("$.changes", hasSize(3)))
+                .andExpect(jsonPath("$.changes[0].syncVersion").value(2))
+                .andExpect(jsonPath("$.changes[1].syncVersion").value(3))
+                .andExpect(jsonPath("$.changes[2].operation").value("DELETE"))
+                .andExpect(jsonPath("$.changes[2].deleted").value(true))
+                .andExpect(jsonPath("$.changes[2].syncVersion").value(4))
+                .andExpect(jsonPath("$.changes[2].vehicle").value(nullValue()));
+    }
 }

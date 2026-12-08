@@ -134,6 +134,7 @@ class AccountDeletionApiIntegrationTest extends AbstractApiIntegrationTest {
         deleteAccount(token).andExpect(status().isOk());
 
         expectAccountDeleted(mvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, token)));
+        expectAccountDeleted(mvc.perform(get("/api/v1/health").header(HttpHeaders.AUTHORIZATION, token)));
         expectAccountDeleted(mvc.perform(patch("/api/v1/me").header(HttpHeaders.AUTHORIZATION, token)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\": \"Back again\"}")));
         expectAccountDeleted(mvc.perform(get("/api/v1/vehicles").header(HttpHeaders.AUTHORIZATION, token)));
@@ -145,8 +146,12 @@ class AccountDeletionApiIntegrationTest extends AbstractApiIntegrationTest {
         expectAccountDeleted(mvc.perform(get("/api/v1/sync/changes").header(HttpHeaders.AUTHORIZATION, token)));
         // Public shared catalogue endpoints ignore Authorization headers even from deleted accounts.
         mvc.perform(get("/api/v1/battery-specs").header(HttpHeaders.AUTHORIZATION, token)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/battery-specs/" + specId).header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk());
         mvc.perform(get("/api/v1/stations?minLat=10&maxLat=11&minLon=70&maxLon=71")
                         .header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/stations/" + stationId).header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk());
         assertThat(userRows(user)).isZero();
 
@@ -182,6 +187,53 @@ class AccountDeletionApiIntegrationTest extends AbstractApiIntegrationTest {
         // Recovery: the same request succeeds once the failure is gone.
         deleteAccount(token).andExpect(status().isOk());
         assertThat(userRows(user)).isZero();
+    }
+
+    @Test
+    void concurrentAccountDeletionAndWritesSerializeWithoutDeadlock() throws Exception {
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            for (int round = 0; round < 5; round++) {
+                UUID user = newUser();
+                String token = bearer(user);
+                seedEverything(user);
+                var ready = new java.util.concurrent.CountDownLatch(2);
+                var go = new java.util.concurrent.CountDownLatch(1);
+
+                var deleteFuture = pool.submit(() -> {
+                    ready.countDown();
+                    go.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                    return deleteAccount(token).andReturn().getResponse().getStatus();
+                });
+                var writeFuture = pool.submit(() -> {
+                    ready.countDown();
+                    go.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                    return mvc.perform(post("/api/v1/vehicles").header(HttpHeaders.AUTHORIZATION, token)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"batterySpecId\": \"%s\", \"nickname\": \"RaceCar\"}".formatted(specId)))
+                            .andReturn().getResponse().getStatus();
+                });
+
+                assertThat(ready.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                go.countDown();
+
+                int deleteStatus = deleteFuture.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                int writeStatus = writeFuture.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                assertThat(deleteStatus).isEqualTo(200);
+                // If write ran first (201), deletion cascaded it away; if deletion ran first, write hits guard (403) or fk conflict (409).
+                assertThat(writeStatus).isIn(201, 403, 409);
+                assertThat(userRows(user)).isZero();
+                assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM evora.user_sync_state WHERE user_id = ?", Long.class, user)).isZero();
+                assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM evora.sync_change_log WHERE user_id = ?", Long.class, user)).isZero();
+                assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM evora.deleted_accounts WHERE subject_id = ?", Long.class, user))
+                        .isEqualTo(1);
+                expectAccountDeleted(mvc.perform(post("/api/v1/vehicles").header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"batterySpecId\": \"%s\", \"nickname\": \"AfterWipe\"}".formatted(specId))));
+            }
+        }
     }
 
     private ResultActions deleteAccount(String token) throws Exception {

@@ -283,6 +283,29 @@ class SyncSequenceConcurrencyIntegrationTest extends AbstractPostgresIntegration
         }
     }
 
+    @Test
+    void physicalJourneyDeleteCascadesRouteTombstonesViaStashedUserContext() {
+        UUID user = UUID.randomUUID();
+        profiles.saveAndFlush(profile(user));
+        Vehicle v = vehicles.saveAndFlush(vehicle(user, sharedSpecId));
+        Journey j = journeys.saveAndFlush(journey(user, v.getId()));
+        JourneyRoute r = routes.saveAndFlush(route(j.getId(), 1));
+
+        jdbc.update("DELETE FROM evora.journeys WHERE id = ?", j.getId());
+
+        List<String> logTypes = jdbc.queryForList(
+                "SELECT entity_type || ':' || entity_id::text || ':' || operation || ':' || deleted::text "
+                        + "FROM evora.sync_change_log WHERE user_id = ? ORDER BY change_seq ASC",
+                String.class, user);
+        assertThat(logTypes).containsExactly(
+                "USER_PROFILE:" + user + ":UPSERT:false",
+                "VEHICLE:" + v.getId() + ":UPSERT:false",
+                "JOURNEY:" + j.getId() + ":UPSERT:false",
+                "JOURNEY_ROUTE:" + r.getId() + ":UPSERT:false",
+                "JOURNEY:" + j.getId() + ":DELETE:true",
+                "JOURNEY_ROUTE:" + r.getId() + ":DELETE:true");
+    }
+
     private Vehicle withId(UUID id, UUID userId) {
         Vehicle v = new Vehicle(id);
         v.setUserId(userId);

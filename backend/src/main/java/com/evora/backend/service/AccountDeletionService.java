@@ -5,6 +5,7 @@ import com.evora.backend.dto.profile.AccountDeletionResponse;
 import com.evora.backend.entity.DeletedAccount;
 import com.evora.backend.repository.DeletedAccountRepository;
 import com.evora.backend.repository.UserProfileRepository;
+import com.evora.backend.repository.UserSyncStateRepository;
 import com.evora.backend.security.AuthenticatedUser;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -27,10 +28,15 @@ public class AccountDeletionService {
     private static final Logger LOG = LoggerFactory.getLogger(AccountDeletionService.class);
 
     private final UserProfileRepository profiles;
+    private final UserSyncStateRepository syncStates;
     private final DeletedAccountRepository deletedAccounts;
 
-    public AccountDeletionService(UserProfileRepository profiles, DeletedAccountRepository deletedAccounts) {
+    public AccountDeletionService(
+            UserProfileRepository profiles,
+            UserSyncStateRepository syncStates,
+            DeletedAccountRepository deletedAccounts) {
         this.profiles = profiles;
+        this.syncStates = syncStates;
         this.deletedAccounts = deletedAccounts;
     }
 
@@ -38,6 +44,7 @@ public class AccountDeletionService {
     @Transactional
     public AccountDeletionResponse deleteAccount(AuthenticatedUser user) {
         profiles.lockSubject(user.id());
+        syncStates.lockForUpdate(user.id());
         int deletedProfiles = profiles.deleteProfile(user.id());
         int newTombstones = deletedAccounts.insertIfAbsent(user.id());
         DeletedAccount tombstone = deletedAccounts.findById(user.id()).orElseThrow();
