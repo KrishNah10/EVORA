@@ -6,3 +6,4 @@ export {
 } from './AppButton';
 export { AppCard, type AppCardProps } from './AppCard';
 export { AppBadge, type AppBadgeProps } from './AppBadge';
+export { AppInput, type AppInputProps } from './AppInput';
