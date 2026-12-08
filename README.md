@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Plan the trip. Trust the battery. Keep going when the signal doesn't.</strong>
+  <img src="docs/assets/evora-tagline.svg" alt="Plan the trip. Trust the battery. Keep going when the signal doesn't." width="720">
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
   <a href="#-documentation">Docs</a>
 </p>
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## ⚡ Why EVORA
 
@@ -46,11 +46,15 @@ Most navigation apps treat an EV like a petrol car with a smaller tank and assum
 | 🔒 | **Private by default** | Core planning works without an account. Sync is opt-in. |
 | 🇮🇳 | **Built for Indian EVs** | 2W, 3W, 4W and commercial categories; CCS2, Type 2, Bharat AC-001/DC-001 and IS 17017 connectors; Kerala is the initial pilot region. |
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## 📍 Project Status
 
 > EVORA is being built in **phase-gated** steps; nothing is marked done until it is verified. Phase 3 is **implemented and verified**, but not yet closed: the owner still has to merge it and approve migrating the local development database. Those actions are listed in the [Phase 3 handover](docs/PHASE_3_HANDOVER.md). Phase 4 has not started.
+
+<p align="center">
+  <img src="docs/assets/evora-phase-progress.svg" alt="Build progress: phases 0 to 2 done, phase 3 implemented and verified with owner actions pending, phases 4 to 6 planned" width="100%">
+</p>
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -75,7 +79,7 @@ Most navigation apps treat an EV like a petrol car with a smaller tank and assum
 - ✅ **API (Phase 3):** Keycloak access-token validation, `/api/v1/me`, owner-scoped vehicle CRUD, a verified battery-spec catalogue with sources (30 Tata Motors and Mahindra variants), charging-station search, journeys with status lifecycle and versioned route snapshots, charging sessions, batched battery readings with safe retries, two-step account deletion (EVORA data, then Keycloak's own `delete_account`), a 1 MiB request-size cap, problem-details errors, OpenAPI document.
 - ⏳ **Not built yet:** route computation, charging-stop optimisation, offline corridors, the AI co-pilot, and the mobile ↔ API integration. The mobile app does **not** call the API yet. These are the phases ahead.
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## 🏗 Architecture
 
@@ -112,7 +116,7 @@ flowchart LR
 - **Tokens are checked offline.** The API verifies signatures with Keycloak's published public keys and requires the `evora-api` audience, so ID tokens and tokens for other clients are refused.
 - **Flyway owns every schema change.** Hibernate only *validates* the mapping, and startup fails on any drift.
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## 🗄 Data Model
 
@@ -146,7 +150,7 @@ erDiagram
 
 Full column-level specification: **[DATABASE_DESIGN.md](backend/docs/DATABASE_DESIGN.md)**.
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## 🛡 Security by Design
 
@@ -166,7 +170,7 @@ What the database itself guarantees, independent of application code:
 
 Locally, one login (`evora_app`) owns the schema and runs both Flyway and the app. Separate migration and runtime roles return as part of production hardening, once the production host is chosen.
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## 🧰 Tech Stack
 
@@ -179,7 +183,7 @@ Locally, one login (`evora_app`) owns the schema and runs both Flyway and the ap
 | Migrations | Flyway 12 |
 | Testing | JUnit 5 · Spring Boot Test · MockMvc · AssertJ · Testcontainers (PostgreSQL 17) |
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## 🚀 Quick Start
 
@@ -226,7 +230,7 @@ npm run typecheck
 npx expo start
 ```
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## 🧪 Testing
 
@@ -253,7 +257,7 @@ cd backend
 
 A live end-to-end harness (`backend/e2e/Run-Phase3E2E.ps1`) also runs the API against real Keycloak and PostgreSQL containers.
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## 🗺 Roadmap
 
@@ -267,7 +271,7 @@ flowchart LR
 
 Details and acceptance criteria: **[DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md)**.
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## 📂 Repository Tour
 
@@ -285,7 +289,7 @@ EVORA/
 └── docs/                            product, architecture, stack, roadmap, workflow
 ```
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## 📚 Documentation
 
@@ -304,7 +308,7 @@ EVORA/
 | [Battery-Spec Catalogue](docs/catalog/BATTERY_SPEC_CATALOG_PROPOSAL.md) | Every catalogue row, its sources, the on-hold rows and excluded models |
 | [Backend README](backend/README.md) | Profiles, sign-in, API, commands, troubleshooting |
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 ## 🤝 Contributing
 
@@ -316,7 +320,7 @@ EVORA/
 
 Full standards: [TEAM_WORKFLOW.md](docs/TEAM_WORKFLOW.md).
 
----
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
 <p align="center">
   <sub>Built for the drivers who take the long way, from the Kerala coast to the Western Ghats and beyond. ⚡</sub>

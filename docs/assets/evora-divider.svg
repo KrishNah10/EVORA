@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="28" viewBox="0 0 1280 28" aria-hidden="true">
+  <!-- Section divider: a road with a charger at its midpoint and an EV crossing it. Transparent so it suits GitHub light and dark themes. -->
+  <style>
+    .car { display: none; }
+    @media (prefers-reduced-motion: no-preference) {
+      .dash { animation: flow 1.6s linear infinite; }
+      .car { display: inline; animation: drive 9s cubic-bezier(.45,0,.55,1) infinite; }
+      .halo { transform-box: fill-box; transform-origin: center; animation: pulse 2.4s ease-in-out infinite; }
+    }
+    @keyframes flow { to { stroke-dashoffset: -32; } }
+    @keyframes drive {
+      0%   { transform: translateX(0);      opacity: 0; }
+      6%   { opacity: 1; }
+      94%  { opacity: 1; }
+      100% { transform: translateX(1192px); opacity: 0; }
+    }
+    @keyframes pulse { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 50% { opacity: 0.6; transform: scale(1.2); } }
+  </style>
+
+  <line x1="32" y1="14" x2="1248" y2="14" stroke="#8A9486" stroke-opacity="0.35" stroke-width="2" stroke-linecap="round"/>
+  <line class="dash" x1="32" y1="14" x2="1248" y2="14" stroke="#8CC400" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 14"/>
+
+  <!-- charger at the midpoint -->
+  <circle class="halo" cx="640" cy="14" r="11" fill="#B7FF00" opacity="0.3"/>
+  <circle cx="640" cy="14" r="6" fill="#080A08" stroke="#8CC400" stroke-width="2"/>
+
+  <!-- the EV -->
+  <g class="car">
+    <circle cx="44" cy="14" r="5" fill="#B7FF00" stroke="#080A08" stroke-width="2"/>
+  </g>
+</svg>
