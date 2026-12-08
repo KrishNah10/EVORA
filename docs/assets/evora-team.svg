@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="t d">
-  <title id="t">Built by Karteya and Krishna</title>
-  <desc id="d">The names KARTEYA and KRISHNA in extruded 3D letters on either side of a glowing charge bolt. The letters float, their depth swings as if the camera orbits them, and a light glint sweeps across their faces.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="t d">
+  <title id="t">Built by Karteya Reddy and Krishna Priya</title>
+  <desc id="d">The names KARTEYA REDDY and KRISHNA PRIYA in extruded 3D letters on either side of a glowing charge bolt. The letters float, their depth swings as if the camera orbits them, and a light glint sweeps across their faces.</desc>
   <style>
     /* Depth: each .step shifts its contents by one pixel, and the steps are nested, so layer n sits n pixels deep. */
     .step { transform: translate(1px, 1px); }
@@ -51,7 +51,7 @@
       <stop offset="1" stop-color="#D9F99A"/>
     </linearGradient>
     <!-- a slanted band of light that travels left to right across both names -->
-    <linearGradient id="glint" gradientUnits="userSpaceOnUse" x1="0" y1="80" x2="180" y2="220">
+    <linearGradient id="glint" gradientUnits="userSpaceOnUse" x1="0" y1="90" x2="180" y2="250">
       <stop offset="0" stop-color="#B7FF00" stop-opacity="0"/>
       <stop offset="0.5" stop-color="#B7FF00" stop-opacity="0.85"/>
       <stop offset="1" stop-color="#B7FF00" stop-opacity="0"/>
@@ -67,12 +67,12 @@
       <stop offset="1" stop-color="#B7FF00" stop-opacity="0"/>
     </radialGradient>
 
-    <text id="karteya" x="330" y="196" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif"
-          font-size="84" font-weight="800" letter-spacing="8">KARTEYA</text>
-    <text id="krishna" x="950" y="196" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif"
-          font-size="84" font-weight="800" letter-spacing="8">KRISHNA</text>
+    <text id="karteya" x="330" y="180" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="84" font-weight="800" letter-spacing="8">KARTEYA</text>
+    <text id="reddy" x="330" y="246" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="48" font-weight="800" letter-spacing="16">REDDY</text>
+    <text id="krishna" x="950" y="180" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="84" font-weight="800" letter-spacing="8">KRISHNA</text>
+    <text id="priya" x="950" y="246" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="48" font-weight="800" letter-spacing="16">PRIYA</text>
 
-    <!-- 12 extrusion layers, darkest at the back. Shared by both names through <use>. -->
+    <!-- extrusion layers, darkest at the back: 12 for first names, 6 for surnames -->
     <g id="depth-karteya">
       <g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step">
         <use xlink:href="#karteya" fill="#0F1500"/></g>
@@ -87,6 +87,15 @@
         <use xlink:href="#karteya" fill="#466200"/></g>
         <use xlink:href="#karteya" fill="#4F6E00"/></g>
         <use xlink:href="#karteya" fill="#6E9A00"/></g>
+    </g>
+    <g id="depth-reddy">
+      <g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step">
+        <use xlink:href="#reddy" fill="#141C00"/></g>
+        <use xlink:href="#reddy" fill="#1E2A00"/></g>
+        <use xlink:href="#reddy" fill="#2A3B00"/></g>
+        <use xlink:href="#reddy" fill="#374D00"/></g>
+        <use xlink:href="#reddy" fill="#466200"/></g>
+        <use xlink:href="#reddy" fill="#6E9A00"/></g>
     </g>
     <g id="depth-krishna">
       <g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step">
@@ -103,44 +112,56 @@
         <use xlink:href="#krishna" fill="#4F6E00"/></g>
         <use xlink:href="#krishna" fill="#6E9A00"/></g>
     </g>
+    <g id="depth-priya">
+      <g class="step"><g class="step"><g class="step"><g class="step"><g class="step"><g class="step">
+        <use xlink:href="#priya" fill="#141C00"/></g>
+        <use xlink:href="#priya" fill="#1E2A00"/></g>
+        <use xlink:href="#priya" fill="#2A3B00"/></g>
+        <use xlink:href="#priya" fill="#374D00"/></g>
+        <use xlink:href="#priya" fill="#466200"/></g>
+        <use xlink:href="#priya" fill="#6E9A00"/></g>
+    </g>
   </defs>
 
-  <rect width="1280" height="320" rx="24" fill="url(#bg)"/>
-  <rect width="1280" height="320" rx="24" fill="url(#grid)" opacity="0.6"/>
+  <rect width="1280" height="360" rx="24" fill="url(#bg)"/>
+  <rect width="1280" height="360" rx="24" fill="url(#grid)" opacity="0.6"/>
 
   <!-- heading -->
   <g class="rise">
-    <text x="640" y="62" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="20"
-          font-weight="600" letter-spacing="10" fill="#B5BDB0">BUILT BY</text>
-    <rect x="600" y="76" width="80" height="3" rx="1.5" fill="#B7FF00"/>
+    <text x="640" y="56" text-anchor="middle" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="20" font-weight="600" letter-spacing="10" fill="#B5BDB0">BUILT BY</text>
+    <rect x="600" y="70" width="80" height="3" rx="1.5" fill="#B7FF00"/>
   </g>
 
   <!-- floor shadows: shrink and fade as each name floats up -->
-  <ellipse class="shadow" cx="330" cy="262" rx="230" ry="14" fill="url(#floor)" opacity="0.55"/>
-  <ellipse class="shadow late" cx="950" cy="262" rx="230" ry="14" fill="url(#floor)" opacity="0.55"/>
+  <ellipse class="shadow" cx="330" cy="300" rx="230" ry="14" fill="url(#floor)" opacity="0.55"/>
+  <ellipse class="shadow late" cx="950" cy="300" rx="230" ry="14" fill="url(#floor)" opacity="0.55"/>
 
-  <!-- KARTEYA -->
+  <!-- KARTEYA REDDY -->
   <g class="rise late">
     <g class="float">
       <use xlink:href="#depth-karteya"/>
       <use xlink:href="#karteya" fill="url(#face)" stroke="#B7FF00" stroke-opacity="0.35" stroke-width="1"/>
-      <g class="motion"><use xlink:href="#karteya" fill="url(#glint)"/></g>
+      <use xlink:href="#depth-reddy"/>
+      <use xlink:href="#reddy" fill="url(#face)" stroke="#B7FF00" stroke-opacity="0.35" stroke-width="1"/>
+      <g class="motion"><use xlink:href="#karteya" fill="url(#glint)"/><use xlink:href="#reddy" fill="url(#glint)"/></g>
     </g>
   </g>
 
   <!-- charge bolt between the names -->
   <g class="rise">
-    <circle class="glow" cx="640" cy="166" r="54" fill="url(#boltGlow)"/>
-    <circle cx="640" cy="166" r="34" fill="#080A08" stroke="#B7FF00" stroke-width="3"/>
-    <path d="M646 140 L626 170 H639 L634 192 L655 160 H642 Z" fill="#B7FF00"/>
+    <circle class="glow" cx="640" cy="184" r="54" fill="url(#boltGlow)"/>
+    <circle cx="640" cy="184" r="34" fill="#080A08" stroke="#B7FF00" stroke-width="3"/>
+    <path d="M646 158 L626 188 H639 L634 210 L655 178 H642 Z" fill="#B7FF00"/>
   </g>
 
-  <!-- KRISHNA -->
+  <!-- KRISHNA PRIYA -->
   <g class="rise later">
     <g class="float late">
       <use xlink:href="#depth-krishna"/>
       <use xlink:href="#krishna" fill="url(#face)" stroke="#B7FF00" stroke-opacity="0.35" stroke-width="1"/>
-      <g class="motion"><use xlink:href="#krishna" fill="url(#glint)"/></g>
+      <use xlink:href="#depth-priya"/>
+      <use xlink:href="#priya" fill="url(#face)" stroke="#B7FF00" stroke-opacity="0.35" stroke-width="1"/>
+      <g class="motion"><use xlink:href="#krishna" fill="url(#glint)"/><use xlink:href="#priya" fill="url(#glint)"/></g>
     </g>
   </g>
 </svg>

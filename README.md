@@ -325,7 +325,7 @@ Full standards: [TEAM_WORKFLOW.md](docs/TEAM_WORKFLOW.md).
 ## 👥 Team
 
 <p align="center">
-  <img src="docs/assets/evora-team.svg" alt="Built by Karteya and Krishna" width="100%">
+  <img src="docs/assets/evora-team.svg" alt="Built by Karteya Reddy and Krishna Priya" width="100%">
 </p>
 
 <p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
