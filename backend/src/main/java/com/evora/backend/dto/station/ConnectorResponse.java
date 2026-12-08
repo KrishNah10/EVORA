@@ -5,6 +5,7 @@ import com.evora.backend.entity.enums.AvailabilitySource;
 import com.evora.backend.entity.enums.ConnectorAvailabilityStatus;
 import com.evora.backend.entity.enums.ConnectorType;
 import com.evora.backend.entity.enums.PowerType;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -14,17 +15,18 @@ import java.util.UUID;
  * availability came from and how fresh it is; clients must not present stale or estimated data as live.
  */
 public record ConnectorResponse(
-        UUID id,
-        String connectorCode,
-        ConnectorType connectorType,
-        PowerType powerType,
-        BigDecimal maxPowerKw,
-        BigDecimal maxVoltageV,
-        BigDecimal maxAmperageA,
-        BigDecimal tariffPerKwhInr,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) UUID id,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) String connectorCode,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) ConnectorType connectorType,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) PowerType powerType,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) BigDecimal maxPowerKw,
+        @Schema(nullable = true) BigDecimal maxVoltageV,
+        @Schema(nullable = true) BigDecimal maxAmperageA,
+        @Schema(nullable = true) BigDecimal tariffPerKwhInr,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false)
         ConnectorAvailabilityStatus availabilityStatus,
-        AvailabilitySource statusSource,
-        Instant lastStatusSyncedAt) {
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) AvailabilitySource statusSource,
+        @Schema(nullable = true) Instant lastStatusSyncedAt) {
 
     public static ConnectorResponse from(ChargingConnector connector) {
         return new ConnectorResponse(

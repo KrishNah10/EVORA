@@ -16,6 +16,7 @@ import com.evora.backend.repository.VehicleBatterySpecRepository;
 import com.evora.backend.support.AbstractApiIntegrationTest;
 import com.evora.backend.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,15 +69,47 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void clientGeneratedIdIsKeptAndReuseConflicts() throws Exception {
+    void clientGeneratedIdReplaysIdenticalNormalizedPayloadConflictsOnMismatchOrOtherUserAndGoes410WhenDeleted()
+            throws Exception {
         UUID clientId = UUID.randomUUID();
-        String body = "{\"id\": \"%s\", \"batterySpecId\": \"%s\", \"nickname\": \"Offline\"}".formatted(clientId, specId);
+        String body = ("{\"id\": \"%s\", \"batterySpecId\": \"%s\", \"nickname\": \"  Offline  \", "
+                + "\"registrationNumber\": \"kl07ab1234\", \"minReserveSocPct\": 15}")
+                .formatted(clientId, specId);
         createVehicle(ownerToken, body)
                 .andExpect(status().isCreated())
                 .andExpect(header().string(HttpHeaders.LOCATION, "/api/v1/vehicles/" + clientId))
+                .andExpect(header().doesNotExist("Idempotent-Replay"))
                 .andExpect(jsonPath("$.id").value(clientId.toString()));
-        createVehicle(ownerToken, body).andExpect(status().isConflict());
-        createVehicle(bearer(newUser()), body).andExpect(status().isConflict());
+
+        // Normalized equivalent retry -> 200 OK + Idempotent-Replay: true
+        String normalizedRetry = ("{\"id\": \"%s\", \"batterySpecId\": \"%s\", \"nickname\": \"Offline\", "
+                + "\"registrationNumber\": \" KL07AB1234 \", \"minReserveSocPct\": 15.00}")
+                .formatted(clientId, specId);
+        createVehicle(ownerToken, normalizedRetry)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replay", "true"))
+                .andExpect(jsonPath("$.id").value(clientId.toString()))
+                .andExpect(jsonPath("$.syncVersion").value(1));
+
+        // Same user + same id + different payload -> 409 Conflict
+        String differentBody = "{\"id\": \"%s\", \"batterySpecId\": \"%s\", \"nickname\": \"Modified\"}"
+                .formatted(clientId, specId);
+        createVehicle(ownerToken, differentBody)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+
+        // Different user + same id -> generic 409 without cross-tenant disclosure
+        createVehicle(bearer(newUser()), body)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The request conflicts with existing data."));
+
+        // Soft delete then retry same id -> 410 Gone
+        mvc.perform(delete("/api/v1/vehicles/" + clientId).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isNoContent());
+        createVehicle(ownerToken, body)
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.status").value(410));
     }
 
     @Test
@@ -97,9 +130,11 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
         mvc.perform(get("/api/v1/vehicles/" + id).header(HttpHeaders.AUTHORIZATION, intruder))
                 .andExpect(status().isNotFound());
         mvc.perform(patch("/api/v1/vehicles/" + id).header(HttpHeaders.AUTHORIZATION, intruder)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"nickname\": \"Stolen\"}"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedSyncVersion\": 1, \"nickname\": \"Stolen\"}"))
                 .andExpect(status().isNotFound());
-        mvc.perform(delete("/api/v1/vehicles/" + id).header(HttpHeaders.AUTHORIZATION, intruder))
+        mvc.perform(delete("/api/v1/vehicles/" + id).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, intruder))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/vehicles").header(HttpHeaders.AUTHORIZATION, intruder))
                 .andExpect(status().isOk())
@@ -119,8 +154,17 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
         String third = idOf(createVehicle(ownerToken, minimal("Third")));
         assertDefaults(Map.of(first, false, second, true, third, false));
 
+        // Clearing default bumped "first" to syncVersion 2; sending expectedSyncVersion=1 yields 409 with record.
         mvc.perform(patch("/api/v1/vehicles/" + first).header(HttpHeaders.AUTHORIZATION, ownerToken)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"defaultVehicle\": true}"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedSyncVersion\": 1, \"defaultVehicle\": true}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.currentSyncVersion").value(2))
+                .andExpect(jsonPath("$.record.id").value(first));
+
+        mvc.perform(patch("/api/v1/vehicles/" + first).header(HttpHeaders.AUTHORIZATION, ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedSyncVersion\": 2, \"defaultVehicle\": true}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.defaultVehicle").value(true))
                 // 1 at creation, 2 when "second" took the default, 3 now
@@ -136,7 +180,8 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
                 """.formatted(specId)));
         mvc.perform(patch("/api/v1/vehicles/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken)
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"registrationNumber": "", "telemetryCapability": "NONE", "telemetryProvider": "",
+                                {"expectedSyncVersion": 1, "registrationNumber": "",
+                                 "telemetryCapability": "NONE", "telemetryProvider": "",
                                  "minReserveSocPct": 20.5, "targetChargeSocPct": 90, "vehicleStatus": "ARCHIVED"}
                                 """))
                 .andExpect(status().isOk())
@@ -198,18 +243,39 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(jsonPath("$.vin").value(vin));
         String other = idOf(createVehicle(otherToken, minimal("Second")));
         mvc.perform(patch("/api/v1/vehicles/" + other).header(HttpHeaders.AUTHORIZATION, ownerToken)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"vin\": \"%s\"}".formatted(vin)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedSyncVersion\": 1, \"vin\": \"%s\"}".formatted(vin)))
                 .andExpect(status().isNotFound());
     }
 
     @Test
-    void deleteIsASoftDeleteTombstone() throws Exception {
+    void deleteIsASoftDeleteTombstoneAndRequiresExpectedSyncVersion() throws Exception {
         String id = idOf(createVehicle(ownerToken, minimal("Old")));
         mvc.perform(delete("/api/v1/vehicles/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("expectedSyncVersion"));
+
+        mvc.perform(patch("/api/v1/vehicles/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedSyncVersion\": 1, \"nickname\": \"Bumped\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.syncVersion").value(2));
+
+        // Stale delete with expectedSyncVersion=1 -> 409 carrying current server record
+        mvc.perform(delete("/api/v1/vehicles/" + id).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resourceType").value("VEHICLE"))
+                .andExpect(jsonPath("$.currentSyncVersion").value(2))
+                .andExpect(jsonPath("$.record.nickname").value("Bumped"));
+
+        mvc.perform(delete("/api/v1/vehicles/" + id).param("expectedSyncVersion", "2")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/vehicles/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(status().isNotFound());
-        mvc.perform(delete("/api/v1/vehicles/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken))
+        mvc.perform(delete("/api/v1/vehicles/" + id).param("expectedSyncVersion", "2")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/vehicles").header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(jsonPath("$", hasSize(0)));
@@ -218,7 +284,7 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
                 "SELECT deleted_at, is_default, sync_version FROM evora.vehicles WHERE id = ?::uuid", id);
         assertThat(row.get("deleted_at")).isNotNull();
         assertThat(row.get("is_default")).isEqualTo(false);
-        assertThat(row.get("sync_version")).isEqualTo(2L);
+        assertThat(row.get("sync_version")).isEqualTo(3L);
 
         // The next vehicle becomes the default again.
         createVehicle(ownerToken, minimal("New")).andExpect(jsonPath("$.defaultVehicle").value(true));
@@ -246,6 +312,36 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
         mvc.perform(post("/api/v1/battery-specs").header(HttpHeaders.AUTHORIZATION, ownerToken)
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isMethodNotAllowed());
+    }
+
+    @Test
+    void concurrentDuplicateClientIdCreatesSerializeCleanly() throws Exception {
+        UUID clientId = UUID.randomUUID();
+        String body = "{\"id\": \"%s\", \"batterySpecId\": \"%s\", \"nickname\": \"RaceEV\"}".formatted(clientId, specId);
+        // Ensure user profile exists before parallel calls race on client ID create.
+        mvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, ownerToken)).andExpect(status().isOk());
+
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var go = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var f1 = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return createVehicle(ownerToken, body).andReturn().getResponse().getStatus();
+            });
+            var f2 = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return createVehicle(ownerToken, body).andReturn().getResponse().getStatus();
+            });
+            assertThat(ready.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            assertThat(List.of(
+                    f1.get(5, java.util.concurrent.TimeUnit.SECONDS),
+                    f2.get(5, java.util.concurrent.TimeUnit.SECONDS))).containsExactlyInAnyOrder(201, 200);
+        }
+        assertThat(DATABASE.jdbc().queryForObject(
+                "SELECT count(*) FROM evora.vehicles WHERE id = ?", Long.class, clientId)).isEqualTo(1L);
     }
 
     private String minimal(String nickname) {

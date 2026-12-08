@@ -7,6 +7,7 @@ import com.evora.backend.dto.journey.JourneyResponse;
 import com.evora.backend.dto.journey.JourneyRouteResponse;
 import com.evora.backend.dto.journey.UpdateJourneyRequest;
 import com.evora.backend.security.AuthenticatedUser;
+import com.evora.backend.service.IdempotentResult;
 import com.evora.backend.service.JourneyService;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Journeys and route snapshots owned by the authenticated caller. */
@@ -49,8 +51,11 @@ public class JourneyController {
     @PostMapping
     public ResponseEntity<JourneyResponse> create(
             @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateJourneyRequest request) {
-        JourneyResponse created = journeys.create(AuthenticatedUser.from(jwt), request);
-        return ResponseEntity.created(URI.create("/api/v1/journeys/" + created.id())).body(created);
+        IdempotentResult<JourneyResponse> result = journeys.create(AuthenticatedUser.from(jwt), request);
+        if (result.replay()) {
+            return ResponseEntity.ok().header("Idempotent-Replay", "true").body(result.body());
+        }
+        return ResponseEntity.created(URI.create("/api/v1/journeys/" + result.body().id())).body(result.body());
     }
 
     @PatchMapping("/{journeyId}")
@@ -60,8 +65,9 @@ public class JourneyController {
     }
 
     @DeleteMapping("/{journeyId}")
-    public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID journeyId) {
-        journeys.delete(AuthenticatedUser.from(jwt), journeyId);
+    public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID journeyId,
+            @RequestParam(name = "expectedSyncVersion", required = false) Long expectedSyncVersion) {
+        journeys.delete(AuthenticatedUser.from(jwt), journeyId, expectedSyncVersion);
         return ResponseEntity.noContent().build();
     }
 
@@ -79,9 +85,13 @@ public class JourneyController {
     @PostMapping("/{journeyId}/routes")
     public ResponseEntity<JourneyRouteResponse> createRoute(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID journeyId, @Valid @RequestBody CreateJourneyRouteRequest request) {
-        JourneyRouteResponse created = journeys.createRoute(AuthenticatedUser.from(jwt), journeyId, request);
-        return ResponseEntity.created(URI.create("/api/v1/journeys/" + journeyId + "/routes/" + created.id()))
-                .body(created);
+        IdempotentResult<JourneyRouteResponse> result =
+                journeys.createRoute(AuthenticatedUser.from(jwt), journeyId, request);
+        if (result.replay()) {
+            return ResponseEntity.ok().header("Idempotent-Replay", "true").body(result.body());
+        }
+        return ResponseEntity.created(URI.create("/api/v1/journeys/" + journeyId + "/routes/" + result.body().id()))
+                .body(result.body());
     }
 
     @PostMapping("/{journeyId}/routes/{routeId}/select")

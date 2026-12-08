@@ -5,6 +5,8 @@ import com.evora.backend.entity.enums.ChargingSessionStatus;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -19,6 +21,7 @@ import java.util.UUID;
  * transitions only; start and end times are recorded automatically unless the client supplies the times it saw.
  */
 public record UpdateChargingSessionRequest(
+        @NotNull @Min(1) Long expectedSyncVersion,
         UUID vehicleId,
         UUID journeyId,
         UUID stationId,

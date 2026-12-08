@@ -159,11 +159,15 @@ class CatalogAndUpgradeMigrationIntegrationTest extends AbstractPostgresIntegrat
                         + "VALUES (?, ?, ?, now(), 'MANUAL', 64.5)", UUID.randomUUID(), user, vehicle);
                 String before = snapshot(old);
 
-                assertThat(flyway(dataSource).load().migrate().migrationsExecuted).isEqualTo(2);
+                assertThat(flyway(dataSource).load().migrate().migrationsExecuted).isEqualTo(3);
 
                 assertThat(snapshot(old)).isEqualTo(before);
                 assertThat(old.queryForList("SELECT version FROM evora.flyway_schema_history WHERE version IS NOT NULL "
-                        + "ORDER BY installed_rank", String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7");
+                        + "ORDER BY installed_rank", String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+                assertThat(old.queryForObject("SELECT last_change_seq FROM evora.user_sync_state WHERE user_id = ?",
+                        Long.class, user)).isEqualTo(5L);
+                assertThat(old.queryForObject("SELECT count(*) FROM evora.sync_change_log WHERE user_id = ?",
+                        Long.class, user)).isEqualTo(5L);
                 assertThat(old.queryForObject("SELECT count(*) FROM evora.vehicle_battery_specs WHERE "
                         + SEEDED, Long.class)).isEqualTo(30);
                 assertThat(old.queryForObject("SELECT usable_capacity_kwh::text || '/' || model_year FROM evora.vehicle_battery_specs "
@@ -194,11 +198,11 @@ class CatalogAndUpgradeMigrationIntegrationTest extends AbstractPostgresIntegrat
     /** Every user-owned and pre-existing catalogue row, rendered as text, to prove an upgrade changed nothing. */
     private static String snapshot(JdbcTemplate db) {
         List<Map<String, Object>> rows = db.queryForList("""
-                SELECT 'profile' AS t, row_to_json(p)::text AS r FROM evora.user_profiles p
-                UNION ALL SELECT 'vehicle', (row_to_json(v)::jsonb - 'updated_at')::text FROM evora.vehicles v
-                UNION ALL SELECT 'journey', row_to_json(j)::text FROM evora.journeys j
-                UNION ALL SELECT 'session', row_to_json(s)::text FROM evora.charging_sessions s
-                UNION ALL SELECT 'reading', row_to_json(b)::text FROM evora.battery_consumption_records b
+                SELECT 'profile' AS t, (row_to_json(p)::jsonb - 'change_seq')::text AS r FROM evora.user_profiles p
+                UNION ALL SELECT 'vehicle', (row_to_json(v)::jsonb - 'updated_at' - 'change_seq' - 'create_payload_hash')::text FROM evora.vehicles v
+                UNION ALL SELECT 'journey', (row_to_json(j)::jsonb - 'change_seq' - 'create_payload_hash')::text FROM evora.journeys j
+                UNION ALL SELECT 'session', (row_to_json(s)::jsonb - 'change_seq' - 'create_payload_hash')::text FROM evora.charging_sessions s
+                UNION ALL SELECT 'reading', (row_to_json(b)::jsonb - 'change_seq')::text FROM evora.battery_consumption_records b
                 UNION ALL SELECT 'spec', (row_to_json(c)::jsonb - 'generation' - 'drive_layout' - 'range_test_cycle'
                     - 'launched_on' - 'variant_names')::text FROM evora.vehicle_battery_specs c WHERE c.make = 'Legacy'
                 ORDER BY 1, 2

@@ -5,6 +5,7 @@ import com.evora.backend.entity.enums.BatteryChemistry;
 import com.evora.backend.entity.enums.ConnectorType;
 import com.evora.backend.entity.enums.DriveLayout;
 import com.evora.backend.entity.enums.VehicleCategory;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -18,28 +19,29 @@ import java.util.UUID;
  * together with {@code rangeTestCycle}. {@code sources} lists the manufacturer documents behind the values.
  */
 public record BatterySpecResponse(
-        UUID id,
-        String make,
-        String model,
-        String generation,
-        String variant,
-        String variantNames,
-        Short modelYear,
-        LocalDate launchedOn,
-        VehicleCategory vehicleCategory,
-        DriveLayout driveLayout,
-        BigDecimal nominalCapacityKwh,
-        BigDecimal usableCapacityKwh,
-        BigDecimal ratedRangeKm,
-        String rangeTestCycle,
-        BigDecimal baselineEfficiencyWhPerKm,
-        BigDecimal maxAcChargeKw,
-        BigDecimal maxDcChargeKw,
-        ConnectorType primaryConnectorType,
-        ConnectorType secondaryConnectorType,
-        BatteryChemistry batteryChemistry,
-        BigDecimal nominalVoltageV,
-        boolean verifiedCatalog,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) UUID id,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) String make,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) String model,
+        @Schema(nullable = true) String generation,
+        @Schema(nullable = true) String variant,
+        @Schema(nullable = true) String variantNames,
+        @Schema(nullable = true) Short modelYear,
+        @Schema(nullable = true) LocalDate launchedOn,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) VehicleCategory vehicleCategory,
+        @Schema(nullable = true) DriveLayout driveLayout,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) BigDecimal nominalCapacityKwh,
+        @Schema(nullable = true) BigDecimal usableCapacityKwh,
+        @Schema(nullable = true) BigDecimal ratedRangeKm,
+        @Schema(nullable = true) String rangeTestCycle,
+        @Schema(nullable = true) BigDecimal baselineEfficiencyWhPerKm,
+        @Schema(nullable = true) BigDecimal maxAcChargeKw,
+        @Schema(nullable = true) BigDecimal maxDcChargeKw,
+        @Schema(nullable = true) ConnectorType primaryConnectorType,
+        @Schema(nullable = true) ConnectorType secondaryConnectorType,
+        @Schema(nullable = true) BatteryChemistry batteryChemistry,
+        @Schema(nullable = true) BigDecimal nominalVoltageV,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false) boolean verifiedCatalog,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = false)
         List<BatterySpecSourceResponse> sources) {
 
     public static BatterySpecResponse from(VehicleBatterySpec spec, List<BatterySpecSourceResponse> sources) {

@@ -21,6 +21,7 @@ public record VehicleResponse(
         boolean defaultVehicle,
         VehicleStatus vehicleStatus,
         long syncVersion,
+        long changeSeq,
         Instant clientUpdatedAt,
         Instant createdAt,
         Instant updatedAt) {
@@ -39,6 +40,7 @@ public record VehicleResponse(
                 vehicle.isDefaultVehicle(),
                 vehicle.getVehicleStatus(),
                 vehicle.getSyncVersion(),
+                vehicle.getChangeSeq(),
                 vehicle.getClientUpdatedAt(),
                 vehicle.getCreatedAt(),
                 vehicle.getUpdatedAt());

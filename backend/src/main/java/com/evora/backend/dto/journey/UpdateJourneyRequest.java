@@ -5,6 +5,8 @@ import com.evora.backend.entity.enums.SocSource;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -19,6 +21,7 @@ import java.util.UUID;
  * completion times are recorded automatically unless the client supplies the times it observed offline.
  */
 public record UpdateJourneyRequest(
+        @NotNull @Min(1) Long expectedSyncVersion,
         @Size(max = 160) String title,
         UUID vehicleId,
         @Size(max = 180) @Pattern(regexp = ".*\\S.*", message = "must not be blank") String originName,

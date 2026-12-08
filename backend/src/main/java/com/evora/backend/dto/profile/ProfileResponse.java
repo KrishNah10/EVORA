@@ -13,6 +13,7 @@ public record ProfileResponse(
         String preferredCurrency,
         String timezone,
         long syncVersion,
+        long changeSeq,
         Instant clientUpdatedAt,
         Instant createdAt,
         Instant updatedAt) {
@@ -25,6 +26,7 @@ public record ProfileResponse(
                 profile.getPreferredCurrency(),
                 profile.getTimezone(),
                 profile.getSyncVersion(),
+                profile.getChangeSeq(),
                 profile.getClientUpdatedAt(),
                 profile.getCreatedAt(),
                 profile.getUpdatedAt());

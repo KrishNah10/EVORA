@@ -68,14 +68,38 @@ class JourneyApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void clientGeneratedIdIsKeptAndReuseConflicts() throws Exception {
+    void clientGeneratedIdReplaysIdenticalPayloadConflictsOnMismatchOrCrossUserAndGoes410WhenDeleted()
+            throws Exception {
         UUID clientId = UUID.randomUUID();
         String body = journeyBody(vehicleId).replaceFirst("\\{", "{\"id\": \"" + clientId + "\", \"offlineCreated\": true, ");
         createJourney(ownerToken, body)
                 .andExpect(status().isCreated())
                 .andExpect(header().string(HttpHeaders.LOCATION, "/api/v1/journeys/" + clientId))
                 .andExpect(jsonPath("$.offlineCreated").value(true));
-        createJourney(ownerToken, body).andExpect(status().isConflict());
+
+        // Identical retry returns 200 OK + Idempotent-Replay: true
+        createJourney(ownerToken, body)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replay", "true"))
+                .andExpect(jsonPath("$.id").value(clientId.toString()));
+
+        // Different payload with same ID -> 409
+        createJourney(ownerToken, body.replace("Kochi", "Thrissur"))
+                .andExpect(status().isConflict());
+
+        // Cross-user same ID -> generic 409
+        String otherToken = bearer(newUser());
+        String otherVehicle = createVehicle(otherToken);
+        createJourney(otherToken, journeyBody(otherVehicle).replaceFirst("\\{", "{\"id\": \"" + clientId + "\", "))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The request conflicts with existing data."));
+
+        // Delete then retry -> 410 Gone
+        mvc.perform(delete("/api/v1/journeys/" + clientId).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isNoContent());
+        createJourney(ownerToken, body)
+                .andExpect(status().isGone());
     }
 
     @Test
@@ -91,7 +115,8 @@ class JourneyApiIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].message").value("does not reference one of your vehicles"));
 
-        mvc.perform(delete("/api/v1/vehicles/" + vehicleId).header(HttpHeaders.AUTHORIZATION, ownerToken))
+        mvc.perform(delete("/api/v1/vehicles/" + vehicleId).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(status().isNoContent());
         createJourney(ownerToken, journeyBody(vehicleId)).andExpect(status().isBadRequest());
     }
@@ -103,9 +128,10 @@ class JourneyApiIntegrationTest extends AbstractApiIntegrationTest {
 
         mvc.perform(get("/api/v1/journeys/" + id).header(HttpHeaders.AUTHORIZATION, otherToken))
                 .andExpect(status().isNotFound());
-        mvc.perform(patchJson("/api/v1/journeys/" + id, otherToken, "{\"title\": \"mine now\"}"))
+        mvc.perform(patchJson("/api/v1/journeys/" + id, otherToken, "{\"expectedSyncVersion\": 1, \"title\": \"mine now\"}"))
                 .andExpect(status().isNotFound());
-        mvc.perform(delete("/api/v1/journeys/" + id).header(HttpHeaders.AUTHORIZATION, otherToken))
+        mvc.perform(delete("/api/v1/journeys/" + id).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, otherToken))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/journeys/" + id + "/routes").header(HttpHeaders.AUTHORIZATION, otherToken))
                 .andExpect(status().isNotFound());
@@ -120,34 +146,42 @@ class JourneyApiIntegrationTest extends AbstractApiIntegrationTest {
         String id = journeyId(createJourney(ownerToken, journeyBody(vehicleId)));
         String url = "/api/v1/journeys/" + id;
 
-        mvc.perform(patchJson(url, ownerToken, "{\"journeyStatus\": \"COMPLETED\"}"))
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 1, \"journeyStatus\": \"COMPLETED\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("journeyStatus"));
 
-        String started = JsonPath.read(mvc.perform(patchJson(url, ownerToken, "{\"journeyStatus\": \"ACTIVE\"}"))
+        String started = JsonPath.read(mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 1, \"journeyStatus\": \"ACTIVE\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.journeyStatus").value("ACTIVE"))
                 .andExpect(jsonPath("$.actualStartedAt").value(notNullValue()))
                 .andExpect(jsonPath("$.syncVersion").value(2))
                 .andReturn().getResponse().getContentAsString(), "$.actualStartedAt");
 
+        // Stale sync version returns 409 with current server record
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 1, \"title\": \"Stale\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resourceType").value("JOURNEY"))
+                .andExpect(jsonPath("$.currentSyncVersion").value(2))
+                .andExpect(jsonPath("$.record.journeyStatus").value("ACTIVE"));
+
         // The trip plan is frozen once the journey has started; the title is not.
-        mvc.perform(patchJson(url, ownerToken, "{\"initialSocPct\": 70}"))
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 2, \"initialSocPct\": 70}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("initialSocPct"));
-        mvc.perform(patchJson(url, ownerToken, "{\"title\": \"Hill run\"}"))
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 2, \"title\": \"Hill run\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Hill run"));
 
-        mvc.perform(patchJson(url, ownerToken, "{\"journeyStatus\": \"PAUSED\"}"))
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 3, \"journeyStatus\": \"PAUSED\"}"))
                 .andExpect(jsonPath("$.journeyStatus").value("PAUSED"));
-        mvc.perform(patchJson(url, ownerToken, "{\"journeyStatus\": \"ACTIVE\"}"))
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 4, \"journeyStatus\": \"ACTIVE\"}"))
                 .andExpect(jsonPath("$.actualStartedAt").value(started));
-        mvc.perform(patchJson(url, ownerToken, "{\"journeyStatus\": \"COMPLETED\"}"))
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 5, \"journeyStatus\": \"COMPLETED\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.actualCompletedAt").value(notNullValue()))
                 .andExpect(jsonPath("$.syncVersion").value(6));
-        mvc.perform(patchJson(url, ownerToken, "{\"journeyStatus\": \"ACTIVE\"}"))
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 6, \"journeyStatus\": \"ACTIVE\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].message").value("cannot change from COMPLETED to ACTIVE"));
     }
@@ -158,15 +192,17 @@ class JourneyApiIntegrationTest extends AbstractApiIntegrationTest {
         String url = "/api/v1/journeys/" + id;
         Instant startedOffline = Instant.now().minus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
 
-        mvc.perform(patchJson(url, ownerToken, "{\"journeyStatus\": \"ACTIVE\", \"actualStartedAt\": \"%s\"}"
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 1, \"journeyStatus\": \"ACTIVE\", \"actualStartedAt\": \"%s\"}"
                         .formatted(startedOffline)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.actualStartedAt").value(startedOffline.toString()));
-        mvc.perform(patchJson(url, ownerToken, "{\"journeyStatus\": \"COMPLETED\", \"actualCompletedAt\": \"%s\"}"
+        mvc.perform(patchJson(url, ownerToken,
+                        "{\"expectedSyncVersion\": 2, \"journeyStatus\": \"COMPLETED\", \"actualCompletedAt\": \"%s\"}"
                         .formatted(startedOffline.minus(1, ChronoUnit.HOURS))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("actualCompletedAt"));
-        mvc.perform(patchJson(url, ownerToken, "{\"actualCompletedAt\": \"%s\"}"
+        mvc.perform(patchJson(url, ownerToken, "{\"expectedSyncVersion\": 2, \"actualCompletedAt\": \"%s\"}"
                         .formatted(Instant.now().plus(1, ChronoUnit.DAYS))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].message").value("must not be in the future"));
@@ -190,10 +226,15 @@ class JourneyApiIntegrationTest extends AbstractApiIntegrationTest {
     void deleteLeavesATombstoneThatIsNoLongerVisible() throws Exception {
         String id = journeyId(createJourney(ownerToken, journeyBody(vehicleId)));
         mvc.perform(delete("/api/v1/journeys/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("expectedSyncVersion"));
+        mvc.perform(delete("/api/v1/journeys/" + id).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/journeys/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(status().isNotFound());
-        mvc.perform(delete("/api/v1/journeys/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken))
+        mvc.perform(delete("/api/v1/journeys/" + id).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
                 .andExpect(status().isNotFound());
         assertThat(DATABASE.jdbc().queryForObject(
                 "SELECT deleted_at IS NOT NULL AND sync_version = 2 FROM evora.journeys WHERE id = ?::uuid",
@@ -201,17 +242,35 @@ class JourneyApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void routesAreVersionedAndExactlyOneIsSelected() throws Exception {
+    void targetArrivalBelowReserveWarnsWithoutMutatingJourney() throws Exception {
+        String belowReserve = journeyBody(vehicleId).replaceFirst(
+                "\"initialSocPct\": 82.5",
+                "\"initialSocPct\": 82.5, \"targetArrivalSocPct\": 10.0");
+        createJourney(ownerToken, belowReserve)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.targetArrivalSocPct").value(10.0))
+                .andExpect(jsonPath("$.vehicleMinReserveSocPct").value(15.0))
+                .andExpect(jsonPath("$.targetBelowReserveWarning").value(true));
+    }
+
+    @Test
+    void routesAreVersionedWithSchemaV1WaypointsAndExactlyOneIsSelected() throws Exception {
         String id = journeyId(createJourney(ownerToken, journeyBody(vehicleId)));
         String routes = "/api/v1/journeys/" + id + "/routes";
 
-        String first = routeId(mvc.perform(postJson(routes, ownerToken, routeBody(
-                        ", \"waypointsSummary\": {\"stops\": [{\"name\": \"Adimali\", \"chargeMinutes\": 20}]}")))
+        String validWaypoints = """
+                , "waypointsSummary": {"schemaVersion": 1, "waypoints": [
+                  {"sequence": 0, "type": "ORIGIN", "latitude": 9.931233, "longitude": 76.267304, "name": "Kochi"},
+                  {"sequence": 1, "type": "CHARGING_STOP", "latitude": 10.015, "longitude": 76.78, "name": "Adimali", "chargeDurationMinutes": 20},
+                  {"sequence": 2, "type": "DESTINATION", "latitude": 10.0889, "longitude": 77.0595, "name": "Munnar"}
+                ]}""";
+        String first = routeId(mvc.perform(postJson(routes, ownerToken, routeBody(validWaypoints)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.routeVersion").value(1))
                 .andExpect(jsonPath("$.selected").value(true))
                 .andExpect(jsonPath("$.confidenceLevel").value("MEDIUM"))
-                .andExpect(jsonPath("$.waypointsSummary.stops[0].name").value("Adimali")));
+                .andExpect(jsonPath("$.waypointsSummary.schemaVersion").value(1))
+                .andExpect(jsonPath("$.waypointsSummary.waypoints[1].name").value("Adimali")));
         String second = routeId(mvc.perform(postJson(routes, ownerToken, routeBody(", \"selected\": false")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.routeVersion").value(2))
@@ -244,15 +303,49 @@ class JourneyApiIntegrationTest extends AbstractApiIntegrationTest {
         mvc.perform(postJson(routes, ownerToken, routeBody(", \"waypointsSummary\": \"just text\"")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("waypointsSummary"));
-        mvc.perform(postJson(routes, ownerToken, routeBody("").replace("\"totalDistanceKm\": 128.4", "\"totalDistanceKm\": -1")))
+        mvc.perform(postJson(routes, ownerToken, routeBody("""
+                        , "waypointsSummary": {"schemaVersion": 99, "waypoints": [
+                          {"sequence": 0, "type": "ORIGIN", "latitude": 10, "longitude": 76},
+                          {"sequence": 1, "type": "DESTINATION", "latitude": 11, "longitude": 77}
+                        ]}""")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("waypointsSummary.schemaVersion"));
+        mvc.perform(postJson(routes, ownerToken, routeBody("")
+                .replace("\"totalDistanceKm\": 128.4", "\"totalDistanceKm\": -1")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("totalDistanceKm"));
 
-        mvc.perform(patchJson("/api/v1/journeys/" + id, ownerToken, "{\"journeyStatus\": \"CANCELLED\"}"))
+        mvc.perform(patchJson("/api/v1/journeys/" + id, ownerToken,
+                        "{\"expectedSyncVersion\": 1, \"journeyStatus\": \"CANCELLED\"}"))
                 .andExpect(status().isOk());
         mvc.perform(postJson(routes, ownerToken, routeBody("")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].field").value("journeyStatus"));
+    }
+
+    @Test
+    void routeCreateWithClientIdSupportsIdempotentReplayAndRejectsConflicts() throws Exception {
+        String journey = journeyId(createJourney(ownerToken, journeyBody(vehicleId)));
+        String routes = "/api/v1/journeys/" + journey + "/routes";
+        UUID clientRouteId = UUID.randomUUID();
+        String routeJson = routeBody(", \"id\": \"" + clientRouteId + "\", \"encodedPolyline\": \"abc\"");
+
+        mvc.perform(postJson(routes, ownerToken, routeJson))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(clientRouteId.toString()));
+
+        mvc.perform(postJson(routes, ownerToken, routeJson))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replay", "true"))
+                .andExpect(jsonPath("$.id").value(clientRouteId.toString()));
+
+        mvc.perform(postJson(routes, ownerToken, routeJson.replace("\"abc\"", "\"xyz\"")))
+                .andExpect(status().isConflict());
+
+        String otherToken = bearer(newUser());
+        String otherJourney = journeyId(createJourney(otherToken, journeyBody(createVehicle(otherToken))));
+        mvc.perform(postJson("/api/v1/journeys/" + otherJourney + "/routes", otherToken, routeJson))
+                .andExpect(status().isConflict());
     }
 
     private String createVehicle(String token) throws Exception {

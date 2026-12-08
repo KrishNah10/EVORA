@@ -6,6 +6,7 @@ import com.evora.backend.entity.UserProfile;
 import com.evora.backend.exception.AccountDeletedException;
 import com.evora.backend.exception.InvalidRequestException;
 import com.evora.backend.repository.UserProfileRepository;
+import com.evora.backend.repository.UserSyncStateRepository;
 import com.evora.backend.security.AuthenticatedUser;
 import java.time.ZoneId;
 import java.util.Currency;
@@ -21,9 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class UserProfileService {
 
     private final UserProfileRepository profiles;
+    private final UserSyncStateRepository syncStates;
 
-    public UserProfileService(UserProfileRepository profiles) {
+    public UserProfileService(UserProfileRepository profiles, UserSyncStateRepository syncStates) {
         this.profiles = profiles;
+        this.syncStates = syncStates;
     }
 
     @Transactional
@@ -48,7 +51,11 @@ public class UserProfileService {
 
     @Transactional
     public ProfileResponse update(AuthenticatedUser user, UpdateProfileRequest request) {
+        long expectedVersion = RequestValues.requireExpectedSyncVersion(request.expectedSyncVersion());
         UserProfile profile = ensureProfile(user);
+        syncStates.lockForUpdate(user.id());
+        RequestValues.checkSyncVersion(
+                "USER_PROFILE", expectedVersion, profile.getSyncVersion(), () -> ProfileResponse.from(profile));
         if (request.displayName() != null) {
             profile.setDisplayName(request.displayName().strip());
         }

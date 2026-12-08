@@ -11,7 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Verifies that Flyway V1-V7 build the expected {@code evora} schema on a fresh PostgreSQL 17 database
+ * Verifies that Flyway V1-V8 build the expected {@code evora} schema on a fresh PostgreSQL 17 database
  * (Hibernate {@code ddl-auto: validate} has already passed when the context starts).
  */
 class MigrationIntegrationTest extends AbstractPostgresIntegrationTest {
@@ -19,7 +19,7 @@ class MigrationIntegrationTest extends AbstractPostgresIntegrationTest {
     private static final List<String> APPLICATION_TABLES = List.of(
             "user_profiles", "vehicle_battery_specs", "vehicles", "charging_stations", "charging_connectors",
             "journeys", "journey_routes", "charging_sessions", "battery_consumption_records",
-            "vehicle_battery_spec_sources", "deleted_accounts");
+            "vehicle_battery_spec_sources", "deleted_accounts", "user_sync_state", "sync_change_log");
 
     @Autowired
     private JdbcTemplate appJdbc;
@@ -32,11 +32,12 @@ class MigrationIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
-    void flywayAppliedV1ToV7InOrder() {
+    void flywayAppliedV1ToV8InOrder() {
         List<Map<String, Object>> history = catalog.queryForList(
                 "SELECT version, success, installed_by FROM evora.flyway_schema_history "
                         + "WHERE version IS NOT NULL ORDER BY installed_rank");
-        assertThat(history).extracting(row -> row.get("version")).containsExactly("1", "2", "3", "4", "5", "6", "7");
+        assertThat(history).extracting(row -> row.get("version"))
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
         assertThat(history).allSatisfy(row -> {
             assertThat(row.get("success")).isEqualTo(true);
             assertThat(row.get("installed_by")).isEqualTo(APP_USER);
@@ -87,6 +88,20 @@ class MigrationIntegrationTest extends AbstractPostgresIntegrationTest {
                 "SELECT p.oid::regprocedure::text FROM pg_proc p WHERE p.pronamespace = 'evora'::regnamespace",
                 String.class)).containsExactlyInAnyOrder(
                 "evora.ck_charging_sessions_connector_requires_station()",
-                "evora.ck_battery_consumption_route_requires_journey()");
+                "evora.ck_battery_consumption_route_requires_journey()",
+                "evora.sync_is_deleting_account(uuid)",
+                "evora.next_user_change_seq(uuid)",
+                "evora.sync_user_profiles_before_write()",
+                "evora.sync_user_profiles_after_write()",
+                "evora.sync_user_profiles_before_delete()",
+                "evora.sync_owned_before_write()",
+                "evora.sync_soft_deletable_after_write()",
+                "evora.sync_charging_sessions_after_write()",
+                "evora.sync_battery_records_after_write()",
+                "evora.sync_owned_after_delete()",
+                "evora.sync_journeys_before_delete()",
+                "evora.sync_journey_routes_before_write()",
+                "evora.sync_journey_routes_after_write()",
+                "evora.sync_journey_routes_after_delete()");
     }
 }

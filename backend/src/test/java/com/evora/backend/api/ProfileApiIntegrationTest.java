@@ -49,15 +49,16 @@ class ProfileApiIntegrationTest extends AbstractApiIntegrationTest {
     }
 
     @Test
-    void patchUpdatesPreferencesAndAdvancesSyncVersion() throws Exception {
+    void patchUpdatesPreferencesAndAdvancesSyncVersionAndEnforcesOcc() throws Exception {
         UUID user = newUser();
+        String token = bearer(user);
         mvc.perform(patch("/api/v1/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(user))
+                        .header(HttpHeaders.AUTHORIZATION, token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"displayName": "  Night Driver  ", "preferredDistanceUnit": "MI",
-                                 "preferredCurrency": "USD", "timezone": "Europe/London",
-                                 "id": "%s"}
+                                {"expectedSyncVersion": 1, "displayName": "  Night Driver  ",
+                                 "preferredDistanceUnit": "MI", "preferredCurrency": "USD",
+                                 "timezone": "Europe/London", "id": "%s"}
                                 """.formatted(UUID.randomUUID())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(user.toString()))
@@ -66,16 +67,30 @@ class ProfileApiIntegrationTest extends AbstractApiIntegrationTest {
                 .andExpect(jsonPath("$.preferredCurrency").value("USD"))
                 .andExpect(jsonPath("$.timezone").value("Europe/London"))
                 .andExpect(jsonPath("$.syncVersion").value(2));
+
+        // Missing expectedSyncVersion -> 400
+        expectFieldError(token, "{\"displayName\": \"Oops\"}", "expectedSyncVersion");
+
+        // Stale expectedSyncVersion -> 409 ProblemDetail with server record
+        mvc.perform(patch("/api/v1/me")
+                        .header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedSyncVersion\": 1, \"displayName\": \"Stale\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resourceType").value("USER_PROFILE"))
+                .andExpect(jsonPath("$.expectedSyncVersion").value(1))
+                .andExpect(jsonPath("$.currentSyncVersion").value(2))
+                .andExpect(jsonPath("$.record.displayName").value("Night Driver"));
     }
 
     @Test
     void patchRejectsInvalidValues() throws Exception {
         UUID user = newUser();
         String token = bearer(user);
-        expectFieldError(token, "{\"timezone\": \"Mars/Olympus\"}", "timezone");
-        expectFieldError(token, "{\"preferredCurrency\": \"inr\"}", "preferredCurrency");
-        expectFieldError(token, "{\"preferredCurrency\": \"ZZZ\"}", "preferredCurrency");
-        expectFieldError(token, "{\"displayName\": \"   \"}", "displayName");
+        expectFieldError(token, "{\"expectedSyncVersion\": 1, \"timezone\": \"Mars/Olympus\"}", "timezone");
+        expectFieldError(token, "{\"expectedSyncVersion\": 1, \"preferredCurrency\": \"inr\"}", "preferredCurrency");
+        expectFieldError(token, "{\"expectedSyncVersion\": 1, \"preferredCurrency\": \"ZZZ\"}", "preferredCurrency");
+        expectFieldError(token, "{\"expectedSyncVersion\": 1, \"displayName\": \"   \"}", "displayName");
 
         mvc.perform(patch("/api/v1/me").header(HttpHeaders.AUTHORIZATION, token)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"preferredDistanceUnit\": \"LIGHTYEAR\"}"))

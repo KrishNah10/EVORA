@@ -32,6 +32,10 @@ public class DeletedAccountGuard implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        if (HttpMethod.GET.matches(request.getMethod())
+                && PublicCatalogRoutes.isPublicCatalogGetUri(request.getRequestURI())) {
+            return true;
+        }
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) {
             return true;
@@ -44,4 +48,5 @@ public class DeletedAccountGuard implements HandlerInterceptor {
         }
         return true;
     }
+
 }
