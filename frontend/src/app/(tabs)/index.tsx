@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -68,9 +68,13 @@ export default function HomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void loadLocalSummary();
+      void Promise.resolve().then(() => loadLocalSummary());
     }, [loadLocalSummary]),
   );
+
+  useEffect(() => {
+    void Promise.resolve().then(() => loadLocalSummary());
+  }, [loadLocalSummary, syncMeta?.syncCursor, pendingCount]);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>

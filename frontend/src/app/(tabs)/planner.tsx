@@ -36,7 +36,7 @@ export default function PlannerScreen() {
   const db = useEvoraDb();
   const { status: authStatus, session } = useAuth();
   const { isOnline } = useNetworkStatus();
-  const { refreshSyncDiagnostics, triggerSyncNow } = useSync();
+  const { refreshSyncDiagnostics, triggerSyncNow, syncMeta, pendingCount } = useSync();
 
   const plannerInput = useUiStore((s) => s.plannerInput);
   const setPlannerField = useUiStore((s) => s.setPlannerField);
@@ -77,7 +77,7 @@ export default function PlannerScreen() {
 
   useEffect(() => {
     void Promise.resolve().then(() => loadLocal());
-  }, [loadLocal]);
+  }, [loadLocal, syncMeta?.syncCursor, pendingCount]);
 
   const selectedVehicle =
     vehicles.find((v) => v.id === plannerInput.vehicleId) ?? vehicles[0] ?? null;

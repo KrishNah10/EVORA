@@ -28,7 +28,7 @@ export default function VehicleScreen() {
   const db = useEvoraDb();
   const { status: authStatus, session } = useAuth();
   const { isOnline } = useNetworkStatus();
-  const { triggerSyncNow, refreshSyncDiagnostics } = useSync();
+  const { triggerSyncNow, refreshSyncDiagnostics, syncMeta, pendingCount } = useSync();
 
   const categoryFilter = useUiStore((s) => s.specCategoryFilter);
   const setCategoryFilter = useUiStore((s) => s.setSpecCategoryFilter);
@@ -57,7 +57,7 @@ export default function VehicleScreen() {
 
   useEffect(() => {
     void Promise.resolve().then(() => loadData());
-  }, [loadData]);
+  }, [loadData, syncMeta?.syncCursor, pendingCount]);
 
   const refreshSpecsFromApi = useCallback(async () => {
     if (!isOnline) {

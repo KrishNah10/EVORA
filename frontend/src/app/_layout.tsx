@@ -45,6 +45,7 @@ export default function RootLayout() {
                   }}
                 >
                   <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                  <Stack.Screen name="oauth/callback" options={{ headerShown: false }} />
                   <Stack.Screen name="journey/[id]" options={{ title: 'Journey Details' }} />
                   <Stack.Screen name="station/[id]" options={{ title: 'Charging Station' }} />
                 </Stack>

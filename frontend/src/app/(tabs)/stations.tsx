@@ -54,12 +54,12 @@ export default function StationsScreen() {
       return;
     }
     try {
-      // Kerala pilot corridor bounding box (Kochi -> Thrissur -> Munnar)
+      // Kochi-Munnar Kerala pilot corridor bounding box (strictly <= 2.0 deg backend limit)
       const res = await searchStations({
-        minLat: 8.0,
-        maxLat: 12.8,
-        minLon: 74.5,
-        maxLon: 77.8,
+        minLat: 9.2,
+        maxLat: 10.8,
+        minLon: 75.8,
+        maxLon: 77.5,
         connectorType: connectorFilter,
         minPowerKw,
         limit: 50,
