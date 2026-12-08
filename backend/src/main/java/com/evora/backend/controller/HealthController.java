@@ -27,7 +27,7 @@ public class HealthController {
      * @return HTTP 200 with application status payload
      */
     @GetMapping
-    @Operation(summary = "Check API availability", security = {})
+    @Operation(summary = "Check API availability")
     public ResponseEntity<HealthResponse> getHealth() {
         return ResponseEntity.ok(healthService.getHealthStatus());
     }

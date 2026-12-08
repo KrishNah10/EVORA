@@ -1,6 +1,7 @@
 package com.evora.backend.config;
 
 import com.evora.backend.security.OidcJwtDecoders;
+import com.evora.backend.security.PublicCatalogRoutes;
 import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -24,12 +25,11 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 /**
  * Stateless bearer-token security for the EVORA API.
  * <ul>
- *   <li>Every request needs a valid access token from the OpenID Connect provider (Keycloak) except the health probes and the OpenAPI document
- *       (which is only served by the {@code dev} profile).</li>
- *   <li>No sessions and no cookies, so CSRF protection is unnecessary and disabled; tokens travel only in the
- *       {@code Authorization} header.</li>
- *   <li>Spring Security's default response headers stay on ({@code nosniff}, {@code X-Frame-Options: DENY},
- *       {@code Cache-Control: no-store}, HSTS on HTTPS).</li>
+ *   <li>Only the four public catalogue {@code GET} routes ignore {@code Authorization} headers entirely.</li>
+ *   <li>Every other endpoint runs through the resource-server filter chain: invalid or expired bearer tokens
+ *       are rejected even on anonymous health probes, and deleted-account tokens are blocked by
+ *       {@link com.evora.backend.security.DeletedAccountGuard}.</li>
+ *   <li>Actuator info and dev-profile OpenAPI docs are not exposed on the anonymous token-ignoring chain.</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
@@ -37,28 +37,15 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @EnableConfigurationProperties(EvoraSecurityProperties.class)
 public class SecurityConfig {
 
-    private static final String[] PUBLIC_GET = {
-        "/api/v1/health",
-        "/api/v1/battery-specs",
-        "/api/v1/battery-specs/**",
-        "/api/v1/stations",
-        "/api/v1/stations/**",
-        "/actuator/health",
-        "/actuator/health/**",
-        "/actuator/info",
-        "/v3/api-docs",
-        "/v3/api-docs/**",
-    };
-
     /**
-     * Public read-only routes do not configure {@code oauth2ResourceServer}, so an {@code Authorization}
-     * header (even malformed, expired, or belonging to a deleted account) is completely ignored.
+     * Exact four public catalogue GET routes do not configure {@code oauth2ResourceServer}, so an
+     * {@code Authorization} header (even malformed, expired, or belonging to a deleted account) is ignored.
      */
     @Bean
     @Order(1)
     SecurityFilterChain publicGetSecurity(HttpSecurity http) throws Exception {
         PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
-        List<RequestMatcher> matchers = java.util.Arrays.stream(PUBLIC_GET)
+        List<RequestMatcher> matchers = java.util.Arrays.stream(PublicCatalogRoutes.patterns())
                 .<RequestMatcher>map(pattern -> paths.matcher(HttpMethod.GET, pattern))
                 .toList();
         http
@@ -86,6 +73,7 @@ public class SecurityConfig {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(requests -> requests
+                        .requestMatchers(HttpMethod.GET, "/api/v1/health", "/actuator/health").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.decoder(jwtDecoder)));

@@ -64,6 +64,11 @@ class PublicCatalogRateLimitFilterTest {
 
             assertThat(invokeGet("/api/v1/health", "198.51.100.20").getStatus()).isEqualTo(200);
             assertThat(invokeGet("/api/v1/vehicles", "198.51.100.20").getStatus()).isEqualTo(200);
+            assertThat(invokeGet("/api/v1/battery-specs/nested/extra", "198.51.100.20").getStatus()).isEqualTo(200);
+            assertThat(invokeGet("/api/v1/stations/nested/extra", "198.51.100.20").getStatus()).isEqualTo(200);
+            assertThat(invokeGet("/api/v1/battery-specs/", "198.51.100.20").getStatus()).isEqualTo(200);
+            assertThat(invokeGet("/actuator/health", "198.51.100.20").getStatus()).isEqualTo(200);
+            assertThat(invokeGet("/v3/api-docs", "198.51.100.20").getStatus()).isEqualTo(200);
         }
 
         // Changing X-Forwarded-For with the same remoteAddr does not bypass the per-IP limit.

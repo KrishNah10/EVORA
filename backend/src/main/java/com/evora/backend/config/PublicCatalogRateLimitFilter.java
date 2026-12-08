@@ -1,5 +1,6 @@
 package com.evora.backend.config;
 
+import com.evora.backend.security.PublicCatalogRoutes;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -104,13 +105,7 @@ public class PublicCatalogRateLimitFilter extends OncePerRequestFilter {
     }
 
     static boolean isPublicCatalogPath(String uri) {
-        if (uri == null) {
-            return false;
-        }
-        return "/api/v1/battery-specs".equals(uri)
-                || uri.startsWith("/api/v1/battery-specs/")
-                || "/api/v1/stations".equals(uri)
-                || uri.startsWith("/api/v1/stations/");
+        return PublicCatalogRoutes.isPublicCatalogGetUri(uri);
     }
 
     private static String clientIp(HttpServletRequest request) {

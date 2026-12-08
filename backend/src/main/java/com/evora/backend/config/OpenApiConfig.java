@@ -22,7 +22,6 @@ public class OpenApiConfig {
 
     static final String BEARER_SCHEME = "bearerAuth";
     private static final Set<String> PUBLIC_GET_PATHS = Set.of(
-            "/api/v1/health",
             "/api/v1/battery-specs",
             "/api/v1/battery-specs/{specId}",
             "/api/v1/stations",
@@ -35,8 +34,8 @@ public class OpenApiConfig {
                         .title("EVORA API")
                         .version("v1")
                         .description("Battery-aware EV journey planner API. Authenticate with an access token "
-                                + "from the EVORA Keycloak realm for user-owned resources. Public catalogue and "
-                                + "health endpoints are anonymous and ignore Authorization headers. Errors use "
+                                + "from the EVORA Keycloak realm for user-owned resources. The four public "
+                                + "catalogue GET endpoints are anonymous and ignore Authorization headers. Errors use "
                                 + "RFC 9457 problem details."))
                 .components(new Components().addSecuritySchemes(BEARER_SCHEME, new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
