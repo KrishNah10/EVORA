@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppErrorBoundary } from '../components/feedback';
+import { AuthProvider } from '../services/auth';
 import { setupOnlineManager } from '../services/network/netinfo';
 import { colors } from '../theme';
 
@@ -29,20 +30,22 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AppErrorBoundary>
-        <QueryClientProvider client={queryClient}>
-          <StatusBar style="light" />
-          <Stack
-            screenOptions={{
-              headerStyle: { backgroundColor: colors.background.background },
-              headerTintColor: colors.text.primary,
-              contentStyle: { backgroundColor: colors.background.background },
-            }}
-          >
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen name="journey/[id]" options={{ title: 'Journey Details' }} />
-            <Stack.Screen name="station/[id]" options={{ title: 'Charging Station' }} />
-          </Stack>
-        </QueryClientProvider>
+        <AuthProvider>
+          <QueryClientProvider client={queryClient}>
+            <StatusBar style="light" />
+            <Stack
+              screenOptions={{
+                headerStyle: { backgroundColor: colors.background.background },
+                headerTintColor: colors.text.primary,
+                contentStyle: { backgroundColor: colors.background.background },
+              }}
+            >
+              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              <Stack.Screen name="journey/[id]" options={{ title: 'Journey Details' }} />
+              <Stack.Screen name="station/[id]" options={{ title: 'Charging Station' }} />
+            </Stack>
+          </QueryClientProvider>
+        </AuthProvider>
       </AppErrorBoundary>
     </SafeAreaProvider>
   );
