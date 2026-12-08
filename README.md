@@ -322,6 +322,14 @@ Full standards: [TEAM_WORKFLOW.md](docs/TEAM_WORKFLOW.md).
 
 <p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
 
+## 👥 Team
+
+<p align="center">
+  <img src="docs/assets/evora-team.svg" alt="Built by Karteya and Krishna" width="100%">
+</p>
+
+<p align="center"><img src="docs/assets/evora-divider.svg" alt="" width="100%"></p>
+
 <p align="center">
   <sub>Built for the drivers who take the long way, from the Kerala coast to the Western Ghats and beyond. ⚡</sub>
 </p>
