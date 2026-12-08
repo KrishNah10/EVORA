@@ -7,3 +7,14 @@ jest.mock('@react-native-community/netinfo', () => ({
     type: 'wifi',
   })),
 }));
+
+jest.mock('expo-crypto', () => ({
+  randomUUID: jest.fn(() => {
+    const crypto = require('node:crypto');
+    return crypto.randomUUID();
+  }),
+  getRandomBytes: jest.fn((len: number) => {
+    const crypto = require('node:crypto');
+    return new Uint8Array(crypto.randomBytes(len));
+  }),
+}));

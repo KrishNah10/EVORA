@@ -9,6 +9,7 @@
     "@react-native-community/netinfo": "12.0.1",
     "@tanstack/react-query": "^5.108.6",
     "expo": "~58.1.1",
+    "expo-asset": "~58.0.21",
     "expo-auth-session": "~58.0.20",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
