@@ -98,3 +98,16 @@ Evidence logs are in `C:\EVORA_EVIDENCE\phase5_20261209\`.
 | 6 | Owner isolation, account-deletion cascade | VERIFIED at DB level on a disposable DB (composite FK; cascade) | — | log `70_` |
 
 **M6 overall: BLOCKED (proposal ready).** Nothing is applied. Implementation starts after the approvals in migration report §3.6.
+
+## M7: Full Integration and Reliability
+
+| # | Criterion | Backend | Frontend / Android | Evidence |
+|---|---|---|---|---|
+| 1 | The one-active-session rule holds under parallel requests | VERIFIED: 4 parallel starts → one 201, three 409, one `IN_PROGRESS` row | Local guard: PENDING (Krishna) | logs `81_`, `86_` |
+| 2 | Every Phase 5 endpoint is published in OpenAPI; snapshot available for client types | VERIFIED: E2E `openapi` check, `missing=[]`; [snapshot](openapi/evora-api.phase5.json) | Types regenerated: PENDING (Krishna) | log `87_` |
+| 3 | Full backend regression on the final head | VERIFIED: 206/0/0/0 | — | log `86_` |
+| 4 | Live stack end to end (Keycloak + PostgreSQL + jar), cross-user isolation, sync feed, logout, account deletion | VERIFIED: 102/102 and 20/20; 0 API ERROR lines; 0 credential log lines | Android run: PENDING (Krishna) | log `87_` |
+| 5 | Frontend gates on the backend branch | — | VERIFIED: typecheck 0, lint 0, Jest 24/24 | logs `83_`–`85_` |
+| 6 | No migration applied, no new dependency, no external service | VERIFIED | VERIFIED (`package.json` unchanged) | [security report](PHASE5_SECURITY_REPORT.md) §1 |
+
+**M7 overall: COMPLETED on the backend side.** The frontend and Android items depend on Krishna's M1–M5 work.

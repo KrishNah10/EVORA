@@ -5,7 +5,8 @@
 | For | Krishna (frontend owner) |
 | From | Karteya (backend) |
 | Contract | [PHASE5_API_CONTRACTS.md](PHASE5_API_CONTRACTS.md), the authoritative source for fields, status codes and offline rules |
-| Status | **M1 Vehicle Management: ready for frontend work.** M2–M6 follow per milestone |
+| Status | **M1–M5: backend done, ready for frontend work.** M6: **proposed only**; do not build it until V9 and `expo-notifications` are approved |
+| OpenAPI snapshot | [`openapi/evora-api.phase5.json`](openapi/evora-api.phase5.json), exported from the backend at the final Phase 5 head. Use it to regenerate client types. Its `servers` URL is the throwaway test stack; point your client at your own dev stack |
 
 This guide turns each contract into screens, states and offline behaviour. It reuses the Phase 4 frontend infrastructure as it is:
 - auth: `authManager`, PKCE;

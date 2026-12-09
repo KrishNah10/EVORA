@@ -5,7 +5,7 @@
 | Authorization | Krishna's *Phase 5 Master Implementation and Completion* approval (backend: Karteya; frontend: Krishna; approver: Krishna) |
 | Baseline | `main` @ `216aada` (code), Flyway V8 |
 | Evidence folder | `C:\EVORA_EVIDENCE\phase5_20261209\` (log numbers below refer to it) |
-| Report status | **Living document.** Updated after every milestone; becomes `PHASE5_FINAL_EXECUTION_REPORT.md` at M8 |
+| Report status | **Final for this delivery (M8, 2026-12-09).** The M6 entry is updated again only if V9 and `expo-notifications` are approved |
 
 Labels: **COMPLETED** · **IN PROGRESS** · **BLOCKED** · **AWAITING REVIEW** · **NOT STARTED**.
 
@@ -20,8 +20,8 @@ Labels: **COMPLETED** · **IN PROGRESS** · **BLOCKED** · **AWAITING REVIEW** �
 | M4 Charging station discovery | **AWAITING REVIEW**: backend done; frontend and data-source decision with Krishna | radius search; availability honesty rules; findings P5-N02 and P5-N03; no migration |
 | M5 Charging session management | **AWAITING REVIEW**: backend done; frontend with Krishna | one session in progress per vehicle; SoC rule; summary endpoint; no migration |
 | M6 Notifications and reminders | **BLOCKED (proposal ready)** | V9 proposal tested on a disposable DB (32/32), **not applied**; awaiting Krishna's approval of V9 and of `expo-notifications` |
-| M7 Full integration and reliability | NOT STARTED | |
-| M8 Final acceptance | NOT STARTED | |
+| M7 Full integration and reliability | **COMPLETED** (backend side) | concurrency test for the one-active-session rule; OpenAPI check and snapshot; full regression, live E2E and frontend gates green; security review and secret scan clean |
+| M8 Final acceptance | **AWAITING REVIEW** | the 8 deliverables are in `docs/phase5/`; acceptance now depends on Krishna's frontend work, Android checks and decisions ([acceptance checklist](PHASE5_ACCEPTANCE_CHECKLIST.md)) |
 
 ---
 
@@ -40,7 +40,7 @@ Labels: **COMPLETED** · **IN PROGRESS** · **BLOCKED** · **AWAITING REVIEW** �
 | SQLite (app) | schema `user_version` 1, 12 tables: `cached_battery_specs`, `cached_stations`, `local_user_profiles`, `local_vehicles`, `local_journeys`, `local_journey_routes`, `local_charging_sessions`, `local_battery_records`, `journey_drafts`, `sync_outbox`, `sync_meta`, `sync_conflicts` |
 | CI | `.github/workflows/ci.yml` runs on push and PR: Backend (Java 25, `./mvnw clean verify` with PostgreSQL 17 Testcontainers) and Frontend (Node 22: `npm ci`, typecheck, `npm audit --omit=dev --audit-level=high`). Last run on `216aada`: success |
 | OpenAPI | springdoc, `/v3/api-docs` (token required since Phase 4) |
-| Roadmap difference | `docs/DEVELOPMENT_ROADMAP.md` describes Phase 5 as "Battery Intelligence, Telemetry & Agentic Recommendations". **This authorization's six modules are the governing scope.** The roadmap is to be updated at M8 |
+| Roadmap difference | `docs/DEVELOPMENT_ROADMAP.md` describes Phase 5 as "Battery Intelligence, Telemetry & Agentic Recommendations". **This authorization's six modules are the governing scope.** Updating the roadmap is left to Krishna (see M8) |
 
 ## 2. Repository structure (inspected, not assumed)
 
@@ -177,6 +177,33 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | Contract | [PHASE5_API_CONTRACTS.md §7](PHASE5_API_CONTRACTS.md), marked PROPOSED; delivery is local notifications only, with no push service |
 | Blockers | (1) Krishna's authorization of V9 ([migration report §3.6](PHASE5_DB_MIGRATION_REPORT.md)); (2) approval of the `expo-notifications` npm dependency |
 
+### M7: Full integration and reliability
+
+**Status: COMPLETED (backend side).**
+
+| Item | Result |
+|---|---|
+| Concurrency | new test `concurrentStartsOnOneVehicleLeaveExactlyOneSessionInProgress`: 4 parallel starts on one vehicle give exactly one 201, three 409 `active-session-conflict` and one `IN_PROGRESS` row. The per-user sync lock serialises the check and the insert |
+| OpenAPI | the E2E harness now fetches the token-protected `/v3/api-docs`, checks that every Phase 5 path is listed and exports a snapshot to [`openapi/evora-api.phase5.json`](openapi/evora-api.phase5.json) (24 paths; scanned: no credentials, no local paths) |
+| Integration run (`82_`) | backend **206/0/0/0** (`81_`); live E2E **102/102**; deletion client **20/20**; 0 API ERROR lines; 0 Bearer/password log lines |
+| Frontend gates on this branch | typecheck exit 0, lint exit 0, Jest **6 suites, 24/24** (`83_`–`85_`) |
+| Security review | [security report](PHASE5_SECURITY_REPORT.md): 14 controls, 5 residual risks, none high |
+| Secret and path scan | every file changed since `216aada`, plus untracked files, scanned for JWTs, private keys, password/secret/API-key assignments and local profile paths: **no matches** (the README banner asset's team names are excluded on purpose) |
+| Dependencies and migrations | `git diff 216aada -- backend/pom.xml frontend/package.json frontend/package-lock.json` is empty; `db/migration` holds V1–V8 only |
+
+### M8: Final acceptance package
+
+**Status: AWAITING REVIEW.**
+
+| Item | Result |
+|---|---|
+| Wording fix found in review | code comments and the OpenAPI description still said "four public catalogue GET endpoints". M4's `/api/v1/stations/nearby` is a fifth public route, matched by the existing `/api/v1/stations/{stationId}` pattern (intended, tested). Text corrected in `OpenApiConfig`, `SecurityConfig` and `PublicCatalogRoutes`; **no behaviour change** |
+| Final gates after the fix | backend **206/0/0/0**, BUILD SUCCESS (`86_`); live E2E **102/102**, deletion client **20/20**, Flyway V1–V8 only, 0 API ERROR lines, 0 Bearer/password log lines, containers removed (`87_`); OpenAPI snapshot re-exported |
+| Deliverables | [execution report](PHASE5_EXECUTION_REPORT.md) (this file) · [API contracts](PHASE5_API_CONTRACTS.md) · [frontend guide](PHASE5_FRONTEND_INTEGRATION_GUIDE.md) · [DB migration report](PHASE5_DB_MIGRATION_REPORT.md) · [test evidence](PHASE5_TEST_EVIDENCE.md) · [security report](PHASE5_SECURITY_REPORT.md) · [follow-up closure](PHASE5_FOLLOWUP_CLOSURE.md) · [acceptance checklist](PHASE5_ACCEPTANCE_CHECKLIST.md); also the [feature acceptance matrix](PHASE5_FEATURE_ACCEPTANCE_MATRIX.md) and the [follow-up tracker](PHASE5_FOLLOWUP_TRACKER.md) |
+| Not done, and not claimed | M6 implementation (blocked on approvals); frontend M1–M5 screens (Krishna); Android checks, including the F5-02 logcat re-check (Krishna); iOS (F5-06, needs macOS) |
+| Roadmap | `docs/DEVELOPMENT_ROADMAP.md` is **not** edited here; the M0 note stands. Krishna decides whether to replace its Phase 5 description with this authorization's scope |
+| Phase 6 | **not started** |
+
 ### Follow-ups progressed during M1
 
 | ID | Progress |
@@ -200,6 +227,7 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | `a764eef`, `dad51db` | `feature/phase5-backend` | journey estimate endpoint, tests and E2E checks; M3 contract, guide, matrix, P5-N01 |
 | `de033fc`, `4231ff1` | `feature/phase5-backend` | nearby station search, tests and E2E checks; M4 contract, guide, matrix, P5-N02, P5-N03 |
 | `40153ae`, `77265bc` | `feature/phase5-backend` | session rules and summary, tests and E2E checks; M5 contract, guide, matrix |
-| (M6 proposal) | `feature/phase5-backend` | V9 proposal (not applied), disposable-DB test script, migration report, M6 contract |
+| `71865c3` | `feature/phase5-backend` | V9 proposal (not applied), disposable-DB test script, migration report, M6 contract |
+| (M7/M8 commit) | `feature/phase5-backend` | concurrency test, harness `openapi` block, public-route wording fix, OpenAPI snapshot, security report, test evidence, follow-up closure, acceptance checklist |
 
-**Next:** M7 full integration and M8 acceptance package. M6 implementation resumes after approval.
+**Next:** Krishna's review of PR #15 and PR #16 and the decisions in the [acceptance checklist](PHASE5_ACCEPTANCE_CHECKLIST.md) §D. M6 implementation starts only after V9 and `expo-notifications` are approved. Phase 6 is not started.

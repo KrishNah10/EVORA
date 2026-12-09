@@ -1,0 +1,3840 @@
+{
+  "components": {
+    "schemas": {
+      "AccountDeletionResponse": {
+        "properties": {
+          "deletedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "evoraDataDeleted": {
+            "type": "boolean"
+          },
+          "identityAccountAction": {
+            "type": "string"
+          },
+          "identityAccountDeleted": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "BatteryInsightHistoryResponse": {
+        "properties": {
+          "bucket": {
+            "enum": [
+              "DAY",
+              "WEEK",
+              "MONTH"
+            ],
+            "type": "string"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/Bucket"
+            },
+            "type": "array"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "BatteryInsightsResponse": {
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "latestReading": {
+            "$ref": "#/components/schemas/Reading"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SpecReference"
+          },
+          "stateOfHealth": {
+            "$ref": "#/components/schemas/StateOfHealth"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "window": {
+            "$ref": "#/components/schemas/WindowSummary"
+          }
+        },
+        "type": "object"
+      },
+      "BatteryRecordBatchResponse": {
+        "properties": {
+          "created": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/BatteryRecordResponse"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "BatteryRecordInput": {
+        "properties": {
+          "ambientTempCelsius": {
+            "type": "number"
+          },
+          "avgConsumptionWhPerKm": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "batteryTempCelsius": {
+            "type": "number"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dataSource": {
+            "enum": [
+              "TELEMETRY_OBD",
+              "TELEMETRY_OEM",
+              "ESTIMATED",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "distanceDeltaKm": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "energyConsumedKwh": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "estimatedRemainingRangeKm": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "journeyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "journeyRouteId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "latitude": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "longitude": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "odometerKm": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "socPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "sohPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataSource",
+          "recordedAt",
+          "socPct",
+          "vehicleId"
+        ],
+        "type": "object"
+      },
+      "BatteryRecordPageResponse": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/BatteryRecordResponse"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "BatteryRecordResponse": {
+        "properties": {
+          "ambientTempCelsius": {
+            "type": "number"
+          },
+          "avgConsumptionWhPerKm": {
+            "type": "number"
+          },
+          "batteryTempCelsius": {
+            "type": "number"
+          },
+          "changeSeq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dataSource": {
+            "enum": [
+              "TELEMETRY_OBD",
+              "TELEMETRY_OEM",
+              "ESTIMATED",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "distanceDeltaKm": {
+            "type": "number"
+          },
+          "energyConsumedKwh": {
+            "type": "number"
+          },
+          "estimatedRemainingRangeKm": {
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "journeyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "journeyRouteId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "odometerKm": {
+            "type": "number"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "socPct": {
+            "type": "number"
+          },
+          "sohPct": {
+            "type": "number"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "BatterySpecResponse": {
+        "properties": {
+          "baselineEfficiencyWhPerKm": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "batteryChemistry": {
+            "enum": [
+              "LFP",
+              "NMC",
+              "NCA",
+              "LTO",
+              "OTHER"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "driveLayout": {
+            "enum": [
+              "FWD",
+              "RWD",
+              "AWD"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "generation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "launchedOn": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "make": {
+            "type": "string"
+          },
+          "maxAcChargeKw": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxDcChargeKw": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "modelYear": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "nominalCapacityKwh": {
+            "type": "number"
+          },
+          "nominalVoltageV": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "primaryConnectorType": {
+            "enum": [
+              "TYPE_2",
+              "CCS2",
+              "CHADEMO",
+              "GB_T",
+              "BHARAT_AC_001",
+              "BHARAT_DC_001",
+              "IS_17017_2_6",
+              "PROPRIETARY_2W"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rangeTestCycle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ratedRangeKm": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "secondaryConnectorType": {
+            "enum": [
+              "TYPE_2",
+              "CCS2",
+              "CHADEMO",
+              "GB_T",
+              "BHARAT_AC_001",
+              "BHARAT_DC_001",
+              "IS_17017_2_6",
+              "PROPRIETARY_2W"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/BatterySpecSourceResponse"
+            },
+            "type": "array"
+          },
+          "usableCapacityKwh": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "variant": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantNames": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vehicleCategory": {
+            "enum": [
+              "TWO_WHEELER",
+              "THREE_WHEELER",
+              "FOUR_WHEELER",
+              "COMMERCIAL"
+            ],
+            "type": "string"
+          },
+          "verifiedCatalog": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "make",
+          "model",
+          "nominalCapacityKwh",
+          "sources",
+          "vehicleCategory",
+          "verifiedCatalog"
+        ],
+        "type": "object"
+      },
+      "BatterySpecSourceResponse": {
+        "properties": {
+          "evidenceNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fieldsCovered": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "publishedOn": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publisher": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "verifiedOn": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldsCovered",
+          "publisher",
+          "title",
+          "url",
+          "verifiedOn"
+        ],
+        "type": "object"
+      },
+      "Bucket": {
+        "properties": {
+          "avgSocPct": {
+            "type": "number"
+          },
+          "bucketStart": {
+            "format": "date",
+            "type": "string"
+          },
+          "efficiency": {
+            "$ref": "#/components/schemas/EnergyEfficiency"
+          },
+          "latestSohPct": {
+            "type": "number"
+          },
+          "maxSocPct": {
+            "type": "number"
+          },
+          "minSocPct": {
+            "type": "number"
+          },
+          "readingCount": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Capacity": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "kwh": {
+            "type": "number"
+          },
+          "provenance": {
+            "enum": [
+              "MEASURED",
+              "USER_ENTERED",
+              "ESTIMATED",
+              "CATALOGUE"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ChargingSessionResponse": {
+        "properties": {
+          "adHocLocationName": {
+            "type": "string"
+          },
+          "changeSeq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "connectorId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dataSource": {
+            "enum": [
+              "TELEMETRY",
+              "CPO_RECEIPT",
+              "ESTIMATED",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "endSocPct": {
+            "type": "number"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "energyDeliveredKwh": {
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "journeyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "peakPowerKw": {
+            "type": "number"
+          },
+          "sessionStatus": {
+            "enum": [
+              "PLANNED",
+              "IN_PROGRESS",
+              "COMPLETED",
+              "ABORTED",
+              "FAILED"
+            ],
+            "type": "string"
+          },
+          "startSocPct": {
+            "type": "number"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "stationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "syncVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalCostInr": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ChargingSessionSummaryResponse": {
+        "properties": {
+          "completed": {
+            "$ref": "#/components/schemas/CompletedTotals"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "sessionsByStatus": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "CompletedTotals": {
+        "properties": {
+          "averageCostPerKwhInr": {
+            "type": "number"
+          },
+          "costProvenance": {
+            "enum": [
+              "MEASURED",
+              "USER_ENTERED",
+              "ESTIMATED",
+              "CATALOGUE"
+            ],
+            "type": "string"
+          },
+          "energyDeliveredKwh": {
+            "type": "number"
+          },
+          "energyProvenance": {
+            "enum": [
+              "MEASURED",
+              "USER_ENTERED",
+              "ESTIMATED",
+              "CATALOGUE"
+            ],
+            "type": "string"
+          },
+          "sessions": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sessionsBySource": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "sessionsWithCost": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sessionsWithEnergy": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sessionsWithEnergyAndCost": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalCostInr": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "ConnectorResponse": {
+        "properties": {
+          "availabilityStatus": {
+            "enum": [
+              "AVAILABLE",
+              "OCCUPIED",
+              "OUT_OF_ORDER",
+              "RESERVED",
+              "UNKNOWN"
+            ],
+            "type": "string"
+          },
+          "connectorCode": {
+            "type": "string"
+          },
+          "connectorType": {
+            "enum": [
+              "TYPE_2",
+              "CCS2",
+              "CHADEMO",
+              "GB_T",
+              "BHARAT_AC_001",
+              "BHARAT_DC_001",
+              "IS_17017_2_6",
+              "PROPRIETARY_2W"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lastStatusSyncedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "maxAmperageA": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxPowerKw": {
+            "type": "number"
+          },
+          "maxVoltageV": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "powerType": {
+            "enum": [
+              "AC_1_PHASE",
+              "AC_3_PHASE",
+              "DC"
+            ],
+            "type": "string"
+          },
+          "statusSource": {
+            "enum": [
+              "LIVE_TELEMETRY",
+              "CACHED_FEED",
+              "COMMUNITY_REPORTED",
+              "ESTIMATED"
+            ],
+            "type": "string"
+          },
+          "tariffPerKwhInr": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "availabilityStatus",
+          "connectorCode",
+          "connectorType",
+          "id",
+          "maxPowerKw",
+          "powerType",
+          "statusSource"
+        ],
+        "type": "object"
+      },
+      "CreateBatteryRecordsRequest": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/BatteryRecordInput"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "records"
+        ],
+        "type": "object"
+      },
+      "CreateChargingSessionRequest": {
+        "properties": {
+          "adHocLocationName": {
+            "maxLength": 160,
+            "minLength": 0,
+            "type": "string"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "connectorId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "dataSource": {
+            "enum": [
+              "TELEMETRY",
+              "CPO_RECEIPT",
+              "ESTIMATED",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "endSocPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "energyDeliveredKwh": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "journeyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "peakPowerKw": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "sessionStatus": {
+            "enum": [
+              "PLANNED",
+              "IN_PROGRESS",
+              "COMPLETED",
+              "ABORTED",
+              "FAILED"
+            ],
+            "type": "string"
+          },
+          "startSocPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "stationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "totalCostInr": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataSource",
+          "vehicleId"
+        ],
+        "type": "object"
+      },
+      "CreateJourneyRequest": {
+        "properties": {
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "destinationLatitude": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "destinationLongitude": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "destinationName": {
+            "maxLength": 180,
+            "minLength": 0,
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "initialSocPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "initialSocSource": {
+            "enum": [
+              "TELEMETRY_OBD",
+              "TELEMETRY_OEM",
+              "ESTIMATED",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "offlineCreated": {
+            "type": "boolean"
+          },
+          "originLatitude": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "originLongitude": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "originName": {
+            "maxLength": 180,
+            "minLength": 0,
+            "type": "string"
+          },
+          "plannedDepartureAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "targetArrivalSocPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 0,
+            "type": "string"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "destinationLatitude",
+          "destinationLongitude",
+          "destinationName",
+          "initialSocPct",
+          "originLatitude",
+          "originLongitude",
+          "originName",
+          "vehicleId"
+        ],
+        "type": "object"
+      },
+      "CreateJourneyRouteRequest": {
+        "properties": {
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "confidenceLevel": {
+            "enum": [
+              "HIGH",
+              "MEDIUM",
+              "LOW"
+            ],
+            "type": "string"
+          },
+          "encodedPolyline": {
+            "maxLength": 200000,
+            "minLength": 0,
+            "type": "string"
+          },
+          "estimatedArrivalSocPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "estimatedDurationMinutes": {
+            "format": "int32",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "estimatedEnergyKwh": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "predictedChargingStops": {
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "routeSource": {
+            "enum": [
+              "ONLINE_PLANNER",
+              "OFFLINE_CACHE",
+              "AGENTIC_REROUTE",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "totalDistanceKm": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "waypointsSummary": {
+            "$ref": "#/components/schemas/JsonNode"
+          }
+        },
+        "required": [
+          "estimatedArrivalSocPct",
+          "estimatedDurationMinutes",
+          "estimatedEnergyKwh",
+          "routeSource",
+          "totalDistanceKm"
+        ],
+        "type": "object"
+      },
+      "CreateVehicleRequest": {
+        "properties": {
+          "batterySpecId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "defaultVehicle": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "minReserveSocPct": {
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "nickname": {
+            "maxLength": 80,
+            "minLength": 0,
+            "type": "string"
+          },
+          "registrationNumber": {
+            "maxLength": 20,
+            "minLength": 0,
+            "type": "string"
+          },
+          "targetChargeSocPct": {
+            "maximum": 100.0,
+            "minimum": 50.0,
+            "type": "number"
+          },
+          "telemetryCapability": {
+            "enum": [
+              "NONE",
+              "OBD_BLE",
+              "OEM_CLOUD_API",
+              "HYBRID"
+            ],
+            "type": "string"
+          },
+          "telemetryProvider": {
+            "maxLength": 60,
+            "minLength": 0,
+            "type": "string"
+          },
+          "vin": {
+            "maxLength": 32,
+            "minLength": 0,
+            "pattern": "^[A-Za-z0-9]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "batterySpecId",
+          "nickname"
+        ],
+        "type": "object"
+      },
+      "Distance": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "detourFactor": {
+            "type": "number"
+          },
+          "km": {
+            "type": "number"
+          },
+          "straightLineKm": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "EfficiencyUsed": {
+        "properties": {
+          "observedDistanceKm": {
+            "type": "number"
+          },
+          "observedWindowDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "provenance": {
+            "enum": [
+              "MEASURED",
+              "USER_ENTERED",
+              "ESTIMATED",
+              "CATALOGUE"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "whPerKm": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "EnergyEfficiency": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "contributingReadings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "distanceKm": {
+            "type": "number"
+          },
+          "energyKwh": {
+            "type": "number"
+          },
+          "provenance": {
+            "enum": [
+              "MEASURED",
+              "USER_ENTERED",
+              "ESTIMATED",
+              "CATALOGUE"
+            ],
+            "type": "string"
+          },
+          "unavailableReason": {
+            "type": "string"
+          },
+          "vsCataloguePct": {
+            "type": "number"
+          },
+          "whPerKm": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "application": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "JourneyEstimateRequest": {
+        "properties": {
+          "destinationLatitude": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "destinationLongitude": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "initialSocPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "originLatitude": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "originLongitude": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "roadDistanceKm": {
+            "maximum": 20000.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "targetArrivalSocPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "destinationLatitude",
+          "destinationLongitude",
+          "initialSocPct",
+          "originLatitude",
+          "originLongitude",
+          "vehicleId"
+        ],
+        "type": "object"
+      },
+      "JourneyEstimateResponse": {
+        "properties": {
+          "arrivalSocPct": {
+            "type": "number"
+          },
+          "assumedAverageSpeedKmh": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "capacity": {
+            "$ref": "#/components/schemas/Capacity"
+          },
+          "chargingNeeded": {
+            "type": "boolean"
+          },
+          "chargingStopBasis": {
+            "type": "string"
+          },
+          "confidenceLevel": {
+            "enum": [
+              "HIGH",
+              "MEDIUM",
+              "LOW"
+            ],
+            "type": "string"
+          },
+          "distance": {
+            "$ref": "#/components/schemas/Distance"
+          },
+          "drivingMinutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "efficiency": {
+            "$ref": "#/components/schemas/EfficiencyUsed"
+          },
+          "energyKwh": {
+            "type": "number"
+          },
+          "initialSocPct": {
+            "type": "number"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "minimumChargingStops": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "provenance": {
+            "enum": [
+              "MEASURED",
+              "USER_ENTERED",
+              "ESTIMATED",
+              "CATALOGUE"
+            ],
+            "type": "string"
+          },
+          "targetArrivalSocPct": {
+            "type": "number"
+          },
+          "unavailableReason": {
+            "type": "string"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "JourneyResponse": {
+        "properties": {
+          "actualCompletedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "actualStartedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "changeSeq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "destinationLatitude": {
+            "type": "number"
+          },
+          "destinationLongitude": {
+            "type": "number"
+          },
+          "destinationName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "initialSocPct": {
+            "type": "number"
+          },
+          "initialSocSource": {
+            "enum": [
+              "TELEMETRY_OBD",
+              "TELEMETRY_OEM",
+              "ESTIMATED",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "journeyStatus": {
+            "enum": [
+              "PLANNED",
+              "ACTIVE",
+              "PAUSED",
+              "COMPLETED",
+              "CANCELLED",
+              "RECOVERED_OFFLINE"
+            ],
+            "type": "string"
+          },
+          "offlineCreated": {
+            "type": "boolean"
+          },
+          "originLatitude": {
+            "type": "number"
+          },
+          "originLongitude": {
+            "type": "number"
+          },
+          "originName": {
+            "type": "string"
+          },
+          "plannedDepartureAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "syncVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "targetArrivalSocPct": {
+            "type": "number"
+          },
+          "targetBelowReserveWarning": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "vehicleMinReserveSocPct": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "JourneyRouteResponse": {
+        "properties": {
+          "changeSeq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "confidenceLevel": {
+            "enum": [
+              "HIGH",
+              "MEDIUM",
+              "LOW"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "encodedPolyline": {
+            "type": "string"
+          },
+          "estimatedArrivalSocPct": {
+            "type": "number"
+          },
+          "estimatedDurationMinutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "estimatedEnergyKwh": {
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "journeyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "predictedChargingStops": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "routeSource": {
+            "enum": [
+              "ONLINE_PLANNER",
+              "OFFLINE_CACHE",
+              "AGENTIC_REROUTE",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "routeVersion": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "syncVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalDistanceKm": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "waypointsSummary": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "JsonNode": {},
+      "NearbyStation": {
+        "properties": {
+          "distanceKm": {
+            "type": "number"
+          },
+          "station": {
+            "$ref": "#/components/schemas/StationResponse"
+          }
+        },
+        "type": "object"
+      },
+      "NearbyStationsResponse": {
+        "properties": {
+          "distanceBasis": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "radiusKm": {
+            "type": "number"
+          },
+          "stations": {
+            "items": {
+              "$ref": "#/components/schemas/NearbyStation"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ProfileResponse": {
+        "properties": {
+          "changeSeq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "preferredCurrency": {
+            "type": "string"
+          },
+          "preferredDistanceUnit": {
+            "enum": [
+              "KM",
+              "MI"
+            ],
+            "type": "string"
+          },
+          "syncVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Reading": {
+        "properties": {
+          "dataSource": {
+            "enum": [
+              "TELEMETRY_OBD",
+              "TELEMETRY_OEM",
+              "ESTIMATED",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "provenance": {
+            "enum": [
+              "MEASURED",
+              "USER_ENTERED",
+              "ESTIMATED",
+              "CATALOGUE"
+            ],
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "socPct": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "SpecReference": {
+        "properties": {
+          "batterySpecId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "catalogueEfficiencyWhPerKm": {
+            "type": "number"
+          },
+          "provenance": {
+            "enum": [
+              "MEASURED",
+              "USER_ENTERED",
+              "ESTIMATED",
+              "CATALOGUE"
+            ],
+            "type": "string"
+          },
+          "usableCapacityKwh": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "StateOfHealth": {
+        "properties": {
+          "dataSource": {
+            "enum": [
+              "TELEMETRY_OBD",
+              "TELEMETRY_OEM",
+              "ESTIMATED",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "provenance": {
+            "enum": [
+              "MEASURED",
+              "USER_ENTERED",
+              "ESTIMATED",
+              "CATALOGUE"
+            ],
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "sohPct": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "StationResponse": {
+        "properties": {
+          "accessType": {
+            "enum": [
+              "PUBLIC",
+              "SEMI_PUBLIC",
+              "PRIVATE",
+              "RESTRICTED"
+            ],
+            "type": "string"
+          },
+          "addressLine": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "availabilitySource": {
+            "enum": [
+              "LIVE_TELEMETRY",
+              "CACHED_FEED",
+              "COMMUNITY_REPORTED",
+              "ESTIMATED"
+            ],
+            "type": "string"
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorResponse"
+            },
+            "type": "array"
+          },
+          "countryCode": {
+            "type": "string"
+          },
+          "externalSource": {
+            "enum": [
+              "OCPI",
+              "OPEN_CHARGE_MAP",
+              "CPO_FEED",
+              "USER_REPORTED"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lastStatusSyncedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "open24x7": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "operationalStatus": {
+            "enum": [
+              "OPERATIONAL",
+              "MAINTENANCE",
+              "OFFLINE",
+              "PLANNED",
+              "UNKNOWN"
+            ],
+            "type": "string"
+          },
+          "operatorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postalCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessType",
+          "availabilitySource",
+          "connectors",
+          "countryCode",
+          "id",
+          "latitude",
+          "longitude",
+          "name",
+          "operationalStatus",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "StationSearchResponse": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/components/schemas/StationResponse"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stations",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "SyncChangeItemResponse": {
+        "properties": {
+          "batteryRecord": {
+            "$ref": "#/components/schemas/BatteryRecordResponse",
+            "type": "null"
+          },
+          "changeSeq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "chargingSession": {
+            "$ref": "#/components/schemas/ChargingSessionResponse",
+            "type": "null"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "deletedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entityId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "entityType": {
+            "enum": [
+              "USER_PROFILE",
+              "VEHICLE",
+              "JOURNEY",
+              "JOURNEY_ROUTE",
+              "CHARGING_SESSION",
+              "BATTERY_RECORD"
+            ],
+            "type": "string"
+          },
+          "journey": {
+            "$ref": "#/components/schemas/JourneyResponse",
+            "type": "null"
+          },
+          "journeyRoute": {
+            "$ref": "#/components/schemas/JourneyRouteResponse",
+            "type": "null"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "UPSERT",
+              "DELETE"
+            ],
+            "type": "string"
+          },
+          "parentId": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileResponse",
+            "type": "null"
+          },
+          "syncVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "vehicle": {
+            "$ref": "#/components/schemas/VehicleResponse",
+            "type": "null"
+          }
+        },
+        "required": [
+          "changeSeq",
+          "deleted",
+          "entityId",
+          "entityType",
+          "occurredAt",
+          "operation",
+          "syncVersion"
+        ],
+        "type": "object"
+      },
+      "SyncChangesResponse": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/SyncChangeItemResponse"
+            },
+            "type": "array"
+          },
+          "fullResyncReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fullResyncRequired": {
+            "type": "boolean"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "latestCursor": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "minAvailableCursor": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nextCursor": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "requestedCursor": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changes",
+          "fullResyncRequired",
+          "hasMore",
+          "latestCursor",
+          "minAvailableCursor",
+          "nextCursor",
+          "requestedCursor"
+        ],
+        "type": "object"
+      },
+      "UpdateChargingSessionRequest": {
+        "properties": {
+          "adHocLocationName": {
+            "maxLength": 160,
+            "minLength": 0,
+            "type": "string"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "connectorId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "dataSource": {
+            "enum": [
+              "TELEMETRY",
+              "CPO_RECEIPT",
+              "ESTIMATED",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "endSocPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "energyDeliveredKwh": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "expectedSyncVersion": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "journeyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "peakPowerKw": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "sessionStatus": {
+            "enum": [
+              "PLANNED",
+              "IN_PROGRESS",
+              "COMPLETED",
+              "ABORTED",
+              "FAILED"
+            ],
+            "type": "string"
+          },
+          "startSocPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "stationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "totalCostInr": {
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedSyncVersion"
+        ],
+        "type": "object"
+      },
+      "UpdateJourneyRequest": {
+        "properties": {
+          "actualCompletedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "actualStartedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "destinationLatitude": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "destinationLongitude": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "destinationName": {
+            "maxLength": 180,
+            "minLength": 0,
+            "pattern": ".*\\S.*",
+            "type": "string"
+          },
+          "expectedSyncVersion": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "initialSocPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "initialSocSource": {
+            "enum": [
+              "TELEMETRY_OBD",
+              "TELEMETRY_OEM",
+              "ESTIMATED",
+              "MANUAL"
+            ],
+            "type": "string"
+          },
+          "journeyStatus": {
+            "enum": [
+              "PLANNED",
+              "ACTIVE",
+              "PAUSED",
+              "COMPLETED",
+              "CANCELLED",
+              "RECOVERED_OFFLINE"
+            ],
+            "type": "string"
+          },
+          "originLatitude": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "originLongitude": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "originName": {
+            "maxLength": 180,
+            "minLength": 0,
+            "pattern": ".*\\S.*",
+            "type": "string"
+          },
+          "plannedDepartureAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "targetArrivalSocPct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 0,
+            "type": "string"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedSyncVersion"
+        ],
+        "type": "object"
+      },
+      "UpdateProfileRequest": {
+        "properties": {
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "displayName": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": ".*\\S.*",
+            "type": "string"
+          },
+          "expectedSyncVersion": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "preferredCurrency": {
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "preferredDistanceUnit": {
+            "enum": [
+              "KM",
+              "MI"
+            ],
+            "type": "string"
+          },
+          "timezone": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedSyncVersion"
+        ],
+        "type": "object"
+      },
+      "UpdateVehicleRequest": {
+        "properties": {
+          "batterySpecId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "defaultVehicle": {
+            "type": "boolean"
+          },
+          "expectedSyncVersion": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minReserveSocPct": {
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "type": "number"
+          },
+          "nickname": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": ".*\\S.*",
+            "type": "string"
+          },
+          "registrationNumber": {
+            "maxLength": 20,
+            "minLength": 0,
+            "type": "string"
+          },
+          "targetChargeSocPct": {
+            "maximum": 100.0,
+            "minimum": 50.0,
+            "type": "number"
+          },
+          "telemetryCapability": {
+            "enum": [
+              "NONE",
+              "OBD_BLE",
+              "OEM_CLOUD_API",
+              "HYBRID"
+            ],
+            "type": "string"
+          },
+          "telemetryProvider": {
+            "maxLength": 60,
+            "minLength": 0,
+            "type": "string"
+          },
+          "vehicleStatus": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "type": "string"
+          },
+          "vin": {
+            "maxLength": 32,
+            "minLength": 0,
+            "pattern": "^[A-Za-z0-9]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedSyncVersion"
+        ],
+        "type": "object"
+      },
+      "VehicleResponse": {
+        "properties": {
+          "batterySpecId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "changeSeq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "clientUpdatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "defaultVehicle": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "minReserveSocPct": {
+            "type": "number"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "registrationNumber": {
+            "type": "string"
+          },
+          "syncVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "targetChargeSocPct": {
+            "type": "number"
+          },
+          "telemetryCapability": {
+            "enum": [
+              "NONE",
+              "OBD_BLE",
+              "OEM_CLOUD_API",
+              "HYBRID"
+            ],
+            "type": "string"
+          },
+          "telemetryProvider": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vehicleStatus": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED"
+            ],
+            "type": "string"
+          },
+          "vin": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WindowSummary": {
+        "properties": {
+          "avgSocPct": {
+            "type": "number"
+          },
+          "efficiency": {
+            "$ref": "#/components/schemas/EnergyEfficiency"
+          },
+          "maxSocPct": {
+            "type": "number"
+          },
+          "minSocPct": {
+            "type": "number"
+          },
+          "readingCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "readingsBySource": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Battery-aware EV journey planner API. Authenticate with an access token from the EVORA Keycloak realm for user-owned resources. The public catalogue GET endpoints (battery specs, stations, nearby stations) are anonymous and ignore Authorization headers. Errors use RFC 9457 problem details.",
+    "title": "EVORA API",
+    "version": "v1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/battery-insights": {
+      "get": {
+        "operationId": "summary_1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vehicleId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatteryInsightsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "battery-insight-controller"
+        ]
+      }
+    },
+    "/api/v1/battery-insights/history": {
+      "get": {
+        "operationId": "history",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vehicleId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bucket",
+            "required": false,
+            "schema": {
+              "enum": [
+                "DAY",
+                "WEEK",
+                "MONTH"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatteryInsightHistoryResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "battery-insight-controller"
+        ]
+      }
+    },
+    "/api/v1/battery-records": {
+      "get": {
+        "operationId": "list_3",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vehicleId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "journeyId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatteryRecordPageResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "battery-record-controller"
+        ]
+      },
+      "post": {
+        "operationId": "create_3",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBatteryRecordsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatteryRecordBatchResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "tags": [
+          "battery-record-controller"
+        ]
+      }
+    },
+    "/api/v1/battery-records/latest": {
+      "get": {
+        "operationId": "latest",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vehicleId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatteryRecordResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "battery-record-controller"
+        ]
+      }
+    },
+    "/api/v1/battery-records/{recordId}": {
+      "get": {
+        "operationId": "get_5",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatteryRecordResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "battery-record-controller"
+        ]
+      }
+    },
+    "/api/v1/battery-specs": {
+      "get": {
+        "operationId": "catalog",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "enum": [
+                "TWO_WHEELER",
+                "THREE_WHEELER",
+                "FOUR_WHEELER",
+                "COMMERCIAL"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "make",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 0,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 0,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BatterySpecResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [],
+        "summary": "List EV battery specification catalog",
+        "tags": [
+          "battery-spec-controller"
+        ]
+      }
+    },
+    "/api/v1/battery-specs/{specId}": {
+      "get": {
+        "operationId": "get_4",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "specId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatterySpecResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [],
+        "summary": "Get EV battery specification detail",
+        "tags": [
+          "battery-spec-controller"
+        ]
+      }
+    },
+    "/api/v1/charging-sessions": {
+      "get": {
+        "operationId": "list_2",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "journeyId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChargingSessionResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "charging-session-controller"
+        ]
+      },
+      "post": {
+        "operationId": "create_2",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateChargingSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargingSessionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "charging-session-controller"
+        ]
+      }
+    },
+    "/api/v1/charging-sessions/summary": {
+      "get": {
+        "operationId": "summary",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vehicleId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargingSessionSummaryResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "charging-session-controller"
+        ]
+      }
+    },
+    "/api/v1/charging-sessions/{sessionId}": {
+      "delete": {
+        "operationId": "delete_3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedSyncVersion",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "charging-session-controller"
+        ]
+      },
+      "get": {
+        "operationId": "get_2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargingSessionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "charging-session-controller"
+        ]
+      },
+      "patch": {
+        "operationId": "update_3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChargingSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargingSessionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "charging-session-controller"
+        ]
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Check API availability",
+        "tags": [
+          "health-controller"
+        ]
+      }
+    },
+    "/api/v1/journey-estimates": {
+      "post": {
+        "operationId": "estimate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JourneyEstimateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyEstimateResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "journey-estimate-controller"
+        ]
+      }
+    },
+    "/api/v1/journeys": {
+      "get": {
+        "operationId": "list_1",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JourneyResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "journey-controller"
+        ]
+      },
+      "post": {
+        "operationId": "create_1",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateJourneyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "journey-controller"
+        ]
+      }
+    },
+    "/api/v1/journeys/{journeyId}": {
+      "delete": {
+        "operationId": "delete_2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedSyncVersion",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "journey-controller"
+        ]
+      },
+      "get": {
+        "operationId": "get_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "journey-controller"
+        ]
+      },
+      "patch": {
+        "operationId": "update_2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateJourneyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "journey-controller"
+        ]
+      }
+    },
+    "/api/v1/journeys/{journeyId}/routes": {
+      "get": {
+        "operationId": "listRoutes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JourneyRouteResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "journey-controller"
+        ]
+      },
+      "post": {
+        "operationId": "createRoute",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateJourneyRouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyRouteResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "journey-controller"
+        ]
+      }
+    },
+    "/api/v1/journeys/{journeyId}/routes/{routeId}": {
+      "get": {
+        "operationId": "getRoute",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "routeId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyRouteResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "journey-controller"
+        ]
+      }
+    },
+    "/api/v1/journeys/{journeyId}/routes/{routeId}/select": {
+      "post": {
+        "operationId": "selectRoute",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "routeId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyRouteResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "journey-controller"
+        ]
+      }
+    },
+    "/api/v1/me": {
+      "delete": {
+        "operationId": "delete_1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "profile-controller"
+        ]
+      },
+      "get": {
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "profile-controller"
+        ]
+      },
+      "patch": {
+        "operationId": "update_1",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "profile-controller"
+        ]
+      }
+    },
+    "/api/v1/stations": {
+      "get": {
+        "operationId": "search",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "minLat",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxLat",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "minLon",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxLon",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "connectorType",
+            "required": false,
+            "schema": {
+              "enum": [
+                "TYPE_2",
+                "CCS2",
+                "CHADEMO",
+                "GB_T",
+                "BHARAT_AC_001",
+                "BHARAT_DC_001",
+                "IS_17017_2_6",
+                "PROPRIETARY_2W"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "minPowerKw",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StationSearchResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [],
+        "summary": "Search charging stations within bounding box",
+        "tags": [
+          "station-controller"
+        ]
+      }
+    },
+    "/api/v1/stations/nearby": {
+      "get": {
+        "operationId": "nearby",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "latitude",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "longitude",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "radiusKm",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "connectorType",
+            "required": false,
+            "schema": {
+              "enum": [
+                "TYPE_2",
+                "CCS2",
+                "CHADEMO",
+                "GB_T",
+                "BHARAT_AC_001",
+                "BHARAT_DC_001",
+                "IS_17017_2_6",
+                "PROPRIETARY_2W"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "minPowerKw",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/NearbyStationsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Charging stations within a radius of a point, nearest first",
+        "tags": [
+          "station-controller"
+        ]
+      }
+    },
+    "/api/v1/stations/{stationId}": {
+      "get": {
+        "operationId": "get_3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stationId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/StationResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [],
+        "summary": "Get charging station detail",
+        "tags": [
+          "station-controller"
+        ]
+      }
+    },
+    "/api/v1/sync/changes": {
+      "get": {
+        "operationId": "changes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncChangesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "sync-controller"
+        ]
+      }
+    },
+    "/api/v1/vehicles": {
+      "get": {
+        "operationId": "list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ACTIVE",
+                "ARCHIVED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VehicleResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "vehicle-controller"
+        ]
+      },
+      "post": {
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVehicleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "vehicle-controller"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{vehicleId}": {
+      "delete": {
+        "operationId": "delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vehicleId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedSyncVersion",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "vehicle-controller"
+        ]
+      },
+      "get": {
+        "operationId": "get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vehicleId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "vehicle-controller"
+        ]
+      },
+      "patch": {
+        "operationId": "update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vehicleId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateVehicleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "vehicle-controller"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "servers": [
+    {
+      "description": "Generated server url",
+      "url": "http://localhost:18081"
+    }
+  ]
+}
