@@ -417,6 +417,32 @@ def insights():
     check("insights without a token -> 401", api(None, "GET", f"/api/v1/battery-insights?vehicleId={vid}")[0] == 401)
 
 
+def estimates():
+    """M3: deterministic trip energy estimates, labelled with their basis and limits."""
+    token, bob_token, vid = need("token", "bob_token", "vid")
+    trip = {"vehicleId": vid, "originLatitude": 13.0827, "originLongitude": 80.2707,
+            "destinationLatitude": 11.9416, "destinationLongitude": 79.8083, "initialSocPct": 88}
+    status, est, _ = api(token, "POST", "/api/v1/journey-estimates", trip)
+    ok = status == 200 and isinstance(est, dict)
+    check("estimate without road distance: ESTIMATED, straight line x 1.30, limitations listed",
+          ok and est["provenance"] == "ESTIMATED" and est["distance"]["basis"] == "STRAIGHT_LINE_WITH_DETOUR_FACTOR"
+          and est["distance"]["straightLineKm"] == 136.452 and "NO_LIVE_TRAFFIC" in est["limitations"]
+          and "NO_ROUTE_GEOMETRY" in est["limitations"], str(status))
+    status, est, _ = api(token, "POST", "/api/v1/journey-estimates", dict(trip, roadDistanceKm=151.2))
+    eff = (est or {}).get("efficiency") or {}
+    expected = round(151.2 * eff.get("whPerKm", 0) / 1000, 3)
+    check("estimate with road distance: energy = km x Wh/km / 1000, efficiency source labelled",
+          status == 200 and est["distance"]["basis"] == "ROAD_DISTANCE_PROVIDED"
+          and eff.get("source") in ("CATALOGUE", "OBSERVED") and abs(est["energyKwh"] - expected) < 0.0015,
+          f"{status} {eff.get('source')} {est.get('energyKwh') if isinstance(est, dict) else None} vs {expected}")
+    status, body, _ = api(token, "POST", "/api/v1/journey-estimates", dict(trip, roadDistanceKm=100))
+    check("road distance shorter than the straight line -> 400 on roadDistanceKm",
+          status == 400 and field_of(body) == "roadDistanceKm", f"{status} {field_of(body)}")
+    status, body, _ = api(bob_token, "POST", "/api/v1/journey-estimates", trip)
+    check("estimate for another user's vehicle -> 400 on vehicleId (nothing revealed)",
+          status == 400 and field_of(body) == "vehicleId", f"{status} {field_of(body)}")
+
+
 def cross_user():
     """Ravi against Asha's data. Each resource is tested on its own; an untestable one is a FAIL, not a skip."""
     token, bob_token, vid = need("token", "bob_token", "vid")
@@ -526,7 +552,7 @@ def logout():
 def main():
     for name, fn in [("identity", identity), ("api-auth", api_auth), ("profile", profile), ("vehicles", vehicles),
                      ("stations", stations), ("journeys", journeys), ("sessions", sessions), ("battery", battery),
-                     ("insights", insights),
+                     ("insights", insights), ("estimates", estimates),
                      ("cross-user", cross_user), ("sync-feed", sync_feed), ("vehicle-delete", vehicle_delete),
                      ("logout", logout)]:
         block(name, fn)
