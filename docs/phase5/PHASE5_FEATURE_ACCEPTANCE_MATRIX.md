@@ -41,6 +41,22 @@ Evidence logs are in `C:\EVORA_EVIDENCE\phase5_20261209\`.
 
 **M2 overall: AWAITING REVIEW.** Backend items are verified by tests; the frontend items are pending Krishna.
 
-## M3–M6
+## M3: Journey Planning
+
+| # | Criterion | Backend | Frontend / Android | Evidence |
+|---|---|---|---|---|
+| 1 | Journey and route CRUD, lifecycle transitions, selected route | VERIFIED (Phases 3–4, unchanged) | VERIFIED for create/list (Phase 4); lifecycle actions PENDING | `JourneyApiIntegrationTest`; E2E `43_` journeys block |
+| 2 | Energy estimate is deterministic and labelled ESTIMATED, with basis, confidence and limitations | VERIFIED | PENDING | `JourneyEstimateApiIntegrationTest`: `withoutARoadDistance…`, `aKnownRoadDistance…` |
+| 3 | No invented route data: straight line × 1.30 labelled; road distance shorter than the straight line rejected; no energy without an efficiency figure | VERIFIED | **OPEN: P5-N01** (offline route uses placeholder numbers) | `invalidInputsAreRejected`, `withoutAnyEfficiencyFigureNoEnergyIsInvented`; tracker P5-N01 |
+| 4 | Own measured efficiency used only when all telemetry and ≥ 50 km; otherwise catalogue | VERIFIED | PENDING | `enoughMeasuredDrivingReplacesTheCatalogueFigure` |
+| 5 | Charging need and minimum stops | VERIFIED | PENDING | `chargingStopsAreALowerBound…` |
+| 6 | No external or paid routing, traffic or availability service | VERIFIED (no outbound calls; `pom.xml` unchanged) | PENDING (frontend to confirm) | commit diff |
+| 7 | Owner isolation (foreign vehicle → 400 `vehicleId`; no token → 401) | VERIFIED | PENDING | `estimatesAreOwnerScoped`; E2E `43_` |
+| 8 | Backend tests pass; live stack | VERIFIED: `JourneyEstimateApiIntegrationTest` 7/7; full regression 193/0/0/0; live E2E 93/93 | — | logs `41_`, `42_`, `43_` |
+| 9 | Offline estimate matches the server for the same inputs | N/A | PENDING | — |
+
+**M3 overall: AWAITING REVIEW.** Backend items are verified; the frontend items, including P5-N01, are with Krishna.
+
+## M4–M6
 
 Rows are added when each module's contract is published.

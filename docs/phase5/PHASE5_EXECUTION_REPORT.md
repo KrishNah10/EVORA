@@ -16,8 +16,8 @@ Labels: **COMPLETED** · **IN PROGRESS** · **BLOCKED** · **AWAITING REVIEW** �
 | M0 Baseline and follow-up tracking | **COMPLETED** | §1–§3 below; [follow-up tracker](PHASE5_FOLLOWUP_TRACKER.md) |
 | M1 Vehicle Management | **AWAITING REVIEW**: backend done; frontend with Krishna | contract and frontend guide published; backend additions and tests green; no migration needed |
 | M2 Battery health and energy insights | **AWAITING REVIEW**: backend done; frontend with Krishna | read-only insights and history endpoints with provenance labels; no migration; tests and live E2E green |
-| M3 Journey planning | NOT STARTED | next |
-| M4 Charging station discovery | NOT STARTED | |
+| M3 Journey planning | **AWAITING REVIEW**: backend done; frontend with Krishna | deterministic, labelled energy-estimate endpoint; frontend finding P5-N01 (placeholder route numbers); no migration |
+| M4 Charging station discovery | IN PROGRESS | |
 | M5 Charging session management | NOT STARTED | |
 | M6 Notifications and reminders | NOT STARTED | needs a migration proposal (new tables) |
 | M7 Full integration and reliability | NOT STARTED | |
@@ -121,6 +121,22 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | Live E2E | **89/89 PASS** (log `32_`), including 8 new insight checks: provenance, 150.0 Wh/km MEASURED, SoH, history time zone, 400 validation, cross-user 404, no token 401, deleted vehicle 404. Deletion client 20/20; 0 API ERROR lines; 0 Bearer/password log lines |
 | Frontend work | **with Krishna**: insights screen, provenance badges, history chart, offline cache |
 
+### M3: Journey Planning
+
+**Status: AWAITING REVIEW.** Backend COMPLETED; frontend with Krishna.
+
+| Item | Result |
+|---|---|
+| Existing implementation inspected | journeys (CRUD, plan locking while `PLANNED`, a six-state lifecycle with final states, `targetBelowReserveWarning`) and routes (versioning, one selected route, waypoint schema v1, `routeSource` and `confidenceLevel` labels). The server has no estimate logic |
+| Finding | **P5-N01:** the frontend's offline journey route uses fixed placeholder numbers (130 km, 210 min, 22.5 kWh) that are synced as estimates. Tracked; the fix belongs to the frontend |
+| Added | `POST /api/v1/journey-estimates`: haversine distance (× 1.30 only when no road distance is given, labelled), efficiency from the vehicle's own all-telemetry readings (≥ 50 km in 90 days) or the catalogue, arrival SoC (may be negative), charging need, a lower bound on stops, and driving time at an assumed 50 km/h. Always `ESTIMATED`, with `confidenceLevel` and explicit `limitations` |
+| External services | **none.** No routing, traffic, map or availability provider is called |
+| Migration and dependencies | none |
+| Contract | [PHASE5_API_CONTRACTS.md §4](PHASE5_API_CONTRACTS.md), with 5 decisions for Krishna in §4.4 |
+| Backend tests | `JourneyEstimateApiIntegrationTest` **7/7** (log `41_`; the first run's failure, log `40_`, was a test-data error: a road distance shorter than the straight line, correctly rejected by the API). **Full regression: 193 tests, 0 failures, 0 errors, 0 skipped**, BUILD SUCCESS (log `42_`) |
+| Live E2E | **93/93 PASS** (log `43_`), including 4 estimate checks. Deletion client 20/20; 0 API ERROR lines; 0 Bearer/password log lines |
+| Design correction during M3 | a foreign `vehicleId` now returns **400 on `vehicleId`** (not 404), matching journeys and sessions, where the vehicle is a body field |
+
 ### Follow-ups progressed during M1
 
 | ID | Progress |
@@ -139,7 +155,8 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | `3353211` | `feature/phase5-backend` | F5-02 Keycloak POST-logout check in the harness |
 | `fe7e494` | `fix/f5-02-logout-token-in-url` | F5-02 frontend fix and Jest regression test |
 | (this doc set) | `feature/phase5-backend` | Phase 5 contracts, guide, tracker, matrix, report |
-| (M2 code) | `feature/phase5-backend` | M2 battery insights endpoints, tests and E2E checks |
-| (M2 docs) | `feature/phase5-backend` | M2 contract, frontend guide, matrix, report |
+| `ecb7cd3` | `feature/phase5-backend` | M2 battery insights endpoints, tests and E2E checks |
+| `ecaa5c1` | `feature/phase5-backend` | M2 contract, frontend guide, matrix, report |
+| (M3 code, M3 docs) | `feature/phase5-backend` | journey estimate endpoint, tests and E2E checks; M3 contract, guide, matrix, P5-N01 |
 
-**Next:** M3 Journey Planning.
+**Next:** M4 Charging Station Discovery.

@@ -4,7 +4,7 @@
 |---|---|
 | Maintained by | Karteya. Updated at every milestone |
 | Source | Phase 4 closure report §16 (evidence folder `C:\EVORA_EVIDENCE\phase4_final_execution_20261208\`) |
-| Last update | 2026-12-09 (M0 and M1) |
+| Last update | 2026-12-09 (M0–M3) |
 
 Status values: **OPEN** · **IN PROGRESS** · **AWAITING REVIEW** · **AWAITING AUTHORIZATION** · **DEFERRED (accepted)** · **CLOSED**.
 
@@ -16,6 +16,14 @@ Status values: **OPEN** · **IN PROGRESS** · **AWAITING REVIEW** · **AWAITING 
 | F5-04 | Pre-V8 backup and `evora_v8_restore_test` | Karteya | AWAITING REVIEW | See below | Krishna decides: keep until Phase 5 acceptance, or delete |
 | F5-05 | Temporary build folders `C:\e`, `C:\c`, `C:\ev4` | Karteya | AWAITING AUTHORIZATION | See below | Deletion is a manual step after approval |
 | F5-06 | iOS native verification | Karteya and Krishna | DEFERRED (pending environment) | No macOS or Xcode available | Run the checklist below when a Mac is available |
+
+### New findings raised during Phase 5
+
+These are not Phase 4 follow-ups. They are tracked here so that none is lost.
+
+| ID | Item | Owner | Status | Evidence | Remaining action |
+|---|---|---|---|---|---|
+| P5-N01 | The offline journey route is created with fixed placeholder numbers (130 km, 210 min, 22.5 kWh) in `createJourneyOfflineFirst` (`frontend/src/services/sync/syncEngine.ts`) and synced as if they were real estimates | Krishna (frontend) | **OPEN** | found by inspection during M3. The backend alternative is ready: `POST /api/v1/journey-estimates` (contract §4) | Replace the placeholders with the server estimate online and the same formulas offline ([frontend guide M3](PHASE5_FRONTEND_INTEGRATION_GUIDE.md)) |
 
 ---
 

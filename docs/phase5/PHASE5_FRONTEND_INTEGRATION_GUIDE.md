@@ -149,6 +149,57 @@ The contract is in [PHASE5_API_CONTRACTS.md §3](PHASE5_API_CONTRACTS.md). The b
 
 ---
 
-## M3–M6
+## M3: Journey Planning
+
+The contract is in [PHASE5_API_CONTRACTS.md §4](PHASE5_API_CONTRACTS.md). Journeys and routes are unchanged. The new endpoint is `POST /api/v1/journey-estimates`. No migration and no new dependency.
+
+### Finding that needs a frontend fix (honesty rule)
+
+`createJourneyOfflineFirst` in `src/services/sync/syncEngine.ts` (route block, about lines 601–626) builds the offline route from **fixed placeholder numbers**:
+- `totalDistanceKm: 130`
+- `estimatedDurationMinutes: 210`
+- `estimatedEnergyKwh: 22.5`
+- `routeSource: 'MANUAL'`
+- `confidenceLevel: 'MEDIUM'`
+
+These values are synced to the server and shown in `app/journey/[id].tsx` as if they were estimates for the actual trip. This breaks the Phase 5 rule "do not invent route data". Please replace them:
+1. **Online:** call `POST /api/v1/journey-estimates` and use `distance.km`, `drivingMinutes`, `energyKwh`, `max(0, arrivalSocPct)` and `confidenceLevel` from the response. Use `routeSource: 'MANUAL'` when the user entered the road distance, otherwise `'OFFLINE_CACHE'` or `'ONLINE_PLANNER'` as appropriate. Keep the full response with the route (for example in `waypointsSummary` notes, or locally) so its labels can be shown.
+2. **Offline:** compute the same formulas locally (contract §4.2): haversine × 1.30, catalogue Wh/km from the cached spec, usable capacity, and 50 km/h. Store `confidenceLevel: 'LOW'`, or `'MEDIUM'` if the user typed the road distance, and label the result "Estimated offline".
+3. If there is no efficiency figure (`NO_EFFICIENCY_DATA`), do **not** create a route with made-up energy. Save the journey without a route and show "Energy estimate unavailable for this vehicle".
+
+The route field `estimatedArrivalSocPct` must be 0–100. When `arrivalSocPct` is negative, store 0, and show "Battery runs out before arrival: charging needed" from `chargingNeeded`.
+
+### What M3 needs from the frontend
+
+1. **API client:** add `estimateJourney(input)` with a zod schema for §4.2.
+2. **Planner screen** (`app/(tabs)/planner.tsx`):
+   - an optional "Road distance (km)" input;
+   - show the estimate with an "Estimate" badge, its `confidenceLevel`, and the `limitations` as plain text (for example "No live traffic · No elevation · No weather · Charger availability not checked");
+   - when `distance.basis = STRAIGHT_LINE_WITH_DETOUR_FACTOR`, say "Approximate distance (straight line × 1.3)";
+   - efficiency source: "Your measured efficiency (last 90 days)" or "Catalogue figure";
+   - `minimumChargingStops`: phrase it as "at least N charging stops".
+3. **Journey detail** (`app/journey/[id].tsx`): show `routeSource` and `confidenceLevel` labels next to the route numbers (already partly shown). The duration is "driving time, excluding charging".
+4. **Lifecycle actions:** start, pause, resume, complete and cancel through `PATCH` with `journeyStatus` and `expectedSyncVersion`, following the transition table in contract §4.1. Hide actions that the table does not allow.
+
+### Error handling
+
+| Response | App behaviour |
+|---|---|
+| 400 `roadDistanceKm` | "Road distance can't be shorter than the straight-line distance (N km)". The server message includes N |
+| 400 `vehicleId` | the vehicle was deleted on another device: refresh the vehicles and ask the user to pick again |
+| 400 `journeyStatus` | refresh the journey; the action is no longer allowed |
+| 409 on `PATCH` | the standard conflict flow (`resolveConflictAcceptServer` / `resolveConflictOverwriteWithLocal`) |
+
+### Acceptance checks for M3 (frontend side)
+
+1. Chennai → Puducherry with no road distance: 177.4 km "approximate", LOW confidence, limitations shown.
+2. The same trip with a road distance of 151.2 km: 21.168 kWh and arrival 35.73 % for a 40.5 kWh / 140 Wh/km spec (MEDIUM).
+3. Offline: the same numbers as the server for the same inputs; the route is labelled "Estimated offline"; there are no placeholder numbers anywhere.
+4. Starting 40 %, arriving −12.27 %: "charging needed, at least 1 stop"; the route stores arrival SoC 0.
+5. The lifecycle buttons follow the transition table; a stale version shows the conflict UI.
+
+---
+
+## M4–M6
 
 Each module gets a section here when its contract is published (see the inventory in [PHASE5_API_CONTRACTS.md §2](PHASE5_API_CONTRACTS.md)).

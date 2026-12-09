@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Karteya (backend). Reviewer and approver: Krishna |
 | Baseline | `main` @ `216aada` (code), Flyway V8 |
-| Status | **M1 Vehicle Management, M2 Battery Health and Energy Insights: published for review.** M3–M6: not started |
+| Status | **M1 Vehicle Management, M2 Battery Health and Energy Insights, M3 Journey Planning: published for review.** M4–M6: not started |
 
 This is the single authoritative Phase 5 API contract. It builds on, and does not repeat, the Phase 4 rules in [PHASE_4_ARCHITECTURE_CONTRACT.md](../PHASE_4_ARCHITECTURE_CONTRACT.md):
 - authentication boundaries (§2);
@@ -271,14 +271,14 @@ await api.patch<VehicleResponse>(`/api/v1/vehicles/${id}`, { expectedSyncVersion
 
 ---
 
-## 2. Modules 2–6: current endpoint inventory (M2 contract in §3; M3–M6 follow)
+## 2. Modules 2–6: current endpoint inventory (M2 in §3, M3 in §4; M4–M6 follow)
 
 These endpoints already exist and are covered by backend tests. Their Phase 5 contracts, with any additions, will be published at the start of each milestone.
 
 | Module | Existing endpoints | Phase 5 additions expected (to be specified) |
 |---|---|---|
 | M2 Battery health and energy | `POST /api/v1/battery-records` (batch ≤ 500), `GET /api/v1/battery-records`, `GET /api/v1/battery-records/latest`, `GET /api/v1/battery-records/{recordId}` | **published in §3:** `GET /api/v1/battery-insights`, `GET /api/v1/battery-insights/history` |
-| M3 Journey planning | `GET`, `POST /api/v1/journeys`; `GET`, `PATCH`, `DELETE /api/v1/journeys/{journeyId}`; routes: `GET`, `POST /api/v1/journeys/{journeyId}/routes`, `GET …/routes/{routeId}`, `POST …/routes/{routeId}/select` | energy-estimate labelling; no paid routing provider |
+| M3 Journey planning | `GET`, `POST /api/v1/journeys`; `GET`, `PATCH`, `DELETE /api/v1/journeys/{journeyId}`; routes: `GET`, `POST /api/v1/journeys/{journeyId}/routes`, `GET …/routes/{routeId}`, `POST …/routes/{routeId}/select` | **published in §4:** `POST /api/v1/journey-estimates`; lifecycle and route rules restated |
 | M4 Charging station discovery | public `GET /api/v1/stations?minLat&maxLat&minLon&maxLon[&connectorType][&minPowerKw][&limit]` (bounding box; connector and power filters already exist), `GET /api/v1/stations/{stationId}` | static data versus live availability labelling; any further filters agreed with Krishna |
 | M5 Charging sessions | `GET`, `POST /api/v1/charging-sessions`; `GET`, `PATCH`, `DELETE /api/v1/charging-sessions/{sessionId}` | lifecycle (start → complete) contract; duplicate-submission rules |
 | M6 Notifications and reminders | none | preferences and reminders resources. **New tables, so a migration proposal goes to Krishna for review first** |
@@ -429,3 +429,133 @@ The insights are a read-only, online view.
 2. **Default window: 30 days.** Maximum: 366 days.
 3. **Empty history buckets are omitted** rather than returned as zero rows.
 4. **No server-side SoH estimation.** If an estimated SoH is ever wanted, it needs its own clearly labelled field and model, and is out of Phase 5 scope.
+
+---
+
+## 4. Module 3: Journey Planning (M3)
+
+**Status:** journeys and routes were implemented in Phases 3–4. Phase 5 adds an energy-estimate endpoint (**[P5]**). The contract was published on 2026-12-09.
+
+**Not in scope.** EVORA calls no external routing, traffic, map or charger-availability service: no paid provider, and no free provider that has not been approved. The server never claims to know road geometry, traffic, elevation, weather or live charger availability.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/journeys` | the caller's live journeys |
+| `POST` | `/api/v1/journeys` | plan a journey (idempotent with a client id) |
+| `GET`, `PATCH`, `DELETE` | `/api/v1/journeys/{journeyId}` | detail, plan or status change (`expectedSyncVersion`), soft delete |
+| `GET`, `POST` | `/api/v1/journeys/{journeyId}/routes` | route snapshots; `POST` is idempotent with a client id |
+| `GET` | `/api/v1/journeys/{journeyId}/routes/{routeId}` | route detail |
+| `POST` | `/api/v1/journeys/{journeyId}/routes/{routeId}/select` | make this the selected route (at most one per journey) |
+| `POST` | `/api/v1/journey-estimates` | **[P5]** energy estimate for a trip; nothing is stored |
+
+### 4.1 Existing rules (restated from the code; unchanged)
+
+- **Vehicle:** must be one of the caller's live vehicles, otherwise 400 on `vehicleId` with "does not reference one of your vehicles". The same response is returned for a missing, deleted or foreign vehicle.
+- **`targetArrivalSocPct`:** defaults to the vehicle's `minReserveSocPct`. A lower value is kept as given and flagged with `targetBelowReserveWarning = true` (Phase 4 contract).
+- **Plan fields** (origin, destination, vehicle, SoC): can change only while the journey is `PLANNED`.
+- **Status transitions.** Anything else is a 400 on `journeyStatus`:
+
+  | From | Allowed to |
+  |---|---|
+  | `PLANNED` | `ACTIVE`, `CANCELLED` |
+  | `ACTIVE` | `PAUSED`, `COMPLETED`, `CANCELLED`, `RECOVERED_OFFLINE` |
+  | `PAUSED` | `ACTIVE`, `COMPLETED`, `CANCELLED`, `RECOVERED_OFFLINE` |
+  | `RECOVERED_OFFLINE` | `ACTIVE`, `PAUSED`, `COMPLETED`, `CANCELLED` |
+  | `COMPLETED`, `CANCELLED` | (final) |
+
+  `ACTIVE` sets `actualStartedAt` and `COMPLETED` sets `actualCompletedAt` when they are missing. `actualCompletedAt` cannot be before `actualStartedAt`.
+- **Routes:**
+  - `routeVersion` is assigned by the server.
+  - The first route, or one created with `selected: true`, becomes the selected route.
+  - Routes cannot be added or selected on a `COMPLETED` or `CANCELLED` journey.
+  - `waypointsSummary` must follow schema v1 (Phase 4 contract) and is at most 64 KiB.
+- **Route labels:** every route carries a `routeSource` (`ONLINE_PLANNER`, `OFFLINE_CACHE`, `AGENTIC_REROUTE`, `MANUAL`) and a `confidenceLevel` (`HIGH`, `MEDIUM`, `LOW`). The client must set these honestly. A route whose numbers come from `/journey-estimates` should carry that response's `confidenceLevel`.
+
+### 4.2 `POST /api/v1/journey-estimates` [P5]
+
+The calculation is deterministic and uses only the formulas below, so the app can repeat it offline and get the same numbers.
+
+**Request**
+
+```json
+{
+  "vehicleId": "3f1c…",
+  "originLatitude": 13.0827, "originLongitude": 80.2707,
+  "destinationLatitude": 11.9416, "destinationLongitude": 79.8083,
+  "initialSocPct": 88,
+  "targetArrivalSocPct": null,
+  "roadDistanceKm": 151.2
+}
+```
+
+| Field | Rule |
+|---|---|
+| `vehicleId` | required; one of the caller's live vehicles, otherwise 400 on `vehicleId` (as for journeys) |
+| coordinates | required; latitude −90 to 90, longitude −180 to 180 |
+| `initialSocPct` | required; 0–100, 2 decimals |
+| `targetArrivalSocPct` | optional; 0–100. Defaults to the vehicle's `minReserveSocPct` |
+| `roadDistanceKm` | optional; 0–20000. Use it when the road distance is known (entered by the user, or from an approved free planner). It cannot be shorter than the straight-line distance (1 % tolerance), otherwise 400 |
+
+**Response** (200; for the example above, catalogue efficiency 140 Wh/km, usable 40.5 kWh)
+
+```json
+{
+  "vehicleId": "3f1c…",
+  "provenance": "ESTIMATED",
+  "confidenceLevel": "MEDIUM",
+  "distance": { "km": 151.200, "basis": "ROAD_DISTANCE_PROVIDED", "straightLineKm": 136.452, "detourFactor": null },
+  "efficiency": { "whPerKm": 140.000, "source": "CATALOGUE", "provenance": "CATALOGUE",
+                  "observedDistanceKm": null, "observedWindowDays": 90 },
+  "capacity": { "kwh": 40.500, "basis": "USABLE", "provenance": "CATALOGUE" },
+  "initialSocPct": 88, "targetArrivalSocPct": 15.00,
+  "energyKwh": 21.168,
+  "arrivalSocPct": 35.73,
+  "chargingNeeded": false,
+  "minimumChargingStops": 0,
+  "chargingStopBasis": "ceil(energy still needed after using the battery down to the arrival target / energy added per stop charging from the reserve to the charge target)",
+  "drivingMinutes": 182,
+  "assumedAverageSpeedKmh": 50,
+  "limitations": ["NO_LIVE_TRAFFIC", "NO_ELEVATION", "NO_WEATHER", "NO_CHARGER_AVAILABILITY", "DRIVING_TIME_EXCLUDES_CHARGING"],
+  "unavailableReason": null
+}
+```
+
+**Formulas.** These are the exact rules; the offline client implementation must match them.
+
+| Quantity | Rule |
+|---|---|
+| `straightLineKm` | haversine, Earth radius 6371.0088 km, 3 decimals (half-up) |
+| `distance.km` | `roadDistanceKm` when given (`basis = ROAD_DISTANCE_PROVIDED`). Otherwise `straightLineKm × 1.30` (`STRAIGHT_LINE_WITH_DETOUR_FACTOR`), which also adds `NO_ROUTE_GEOMETRY` at the start of `limitations` |
+| `efficiency` | the vehicle's **own** Wh/km (`source = OBSERVED`, `provenance = MEASURED`) when its readings from the last 90 days are **all telemetry** (M2 provenance `MEASURED`) and cover ≥ 50 km. Otherwise the catalogue figure (`CATALOGUE`). User-entered and app-estimated readings are never used, so an estimate is never built on another estimate |
+| `capacity` | the usable capacity (`USABLE`); the nominal capacity (`NOMINAL`) only when the catalogue publishes no usable figure |
+| `energyKwh` | `distance.km × efficiency.whPerKm / 1000`, 3 decimals |
+| `arrivalSocPct` | `initialSocPct − round(energyKwh × 100 / capacity.kwh, 2)`. **It can be negative**, meaning the battery would run out before arrival |
+| `chargingNeeded` | `arrivalSocPct < targetArrivalSocPct` |
+| `minimumChargingStops` | 0 when no charging is needed. Otherwise `max(1, ceil((energyKwh − max(0, initial − target) × capacity / 100) / ((targetChargeSocPct − minReserveSocPct) × capacity / 100)))`, using the vehicle's own reserve and charge target. It is a **lower bound** (real stops depend on where chargers are). `null` if the vehicle's charge target is not above its reserve |
+| `drivingMinutes` | `ceil(distance.km × 60 / 50)`: an **assumed** average of 50 km/h, driving only, without charging time |
+| `confidenceLevel` | `HIGH` = road distance given **and** observed efficiency. `MEDIUM` = one of the two. `LOW` = neither, or no efficiency figure at all |
+| `provenance` | always `ESTIMATED` |
+
+**No efficiency figure.** When there is no observed efficiency and the catalogue has none either:
+- the response is 200 with `unavailableReason = "NO_EFFICIENCY_DATA"`;
+- `efficiency`, `energyKwh`, `arrivalSocPct`, `chargingNeeded` and `minimumChargingStops` are `null`;
+- distance and driving time are still returned.
+
+**Errors.** 400 with `errors[].field` for validation, a foreign vehicle, or a road distance shorter than the straight line. 401 without a token.
+
+### 4.3 Offline behaviour
+
+- Journeys and routes keep their Phase 4 offline-first rules: client ids, outbox, idempotent replay, and 409 on a stale version.
+- Estimates are a calculation. Offline, the app computes the same formulas locally:
+  - inputs: the catalogue spec from the local battery-spec cache, and the vehicle's reserve and charge target;
+  - result: a `LOW` or `MEDIUM` confidence estimate based on the catalogue;
+  - label: "Estimated offline".
+- A route saved offline must use these computed values. **It must never use fixed placeholder numbers** (see the M3 frontend guide).
+
+### 4.4 Decisions for Krishna (please confirm or change)
+
+1. **Detour factor 1.30** when no road distance is known. Typical road-to-straight-line ratios are about 1.2–1.4; the factor is always labelled.
+2. **Assumed average speed 50 km/h** for `drivingMinutes`. It is labelled and excludes charging time.
+3. **Observed efficiency:** used only from all-telemetry readings covering ≥ 50 km in the last 90 days.
+4. **Foreign vehicle → 400 on `vehicleId`**, not 404. This matches journey and session creation, where the vehicle is a body field.
+5. **No routing provider in Phase 5.** If road geometry is wanted later, a free, self-hostable option (for example OSRM on OpenStreetMap data) needs a separate approval; it is out of Phase 5 scope.
