@@ -29,7 +29,7 @@
 
 ## 3. Decisions requested from Krishna (single list)
 
-1. **PR #15** (`feature/phase5-backend`): review and merge. CI green at `71865c3`, the head at the time of writing; re-check on the final head.
+1. **PR #15** (`feature/phase5-backend`): review and merge. CI green on the final code head `0e36e68`.
 2. **PR #16** (F5-02): the Android logcat re-check, then merge.
 3. **F5-03:** delete the two test accounts? (recommended: yes)
 4. **F5-04:** keep the backup and restore DB until Phase 5 acceptance? (recommended: yes)

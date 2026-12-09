@@ -16,7 +16,7 @@ Legend: ☑ verified with evidence · ☐ open.
 | A6 | Full backend regression green on the final commit | ☑ | [test evidence](PHASE5_TEST_EVIDENCE.md) |
 | A7 | Live E2E (Keycloak + PostgreSQL + jar) green, including cross-user isolation | ☑ | [test evidence](PHASE5_TEST_EVIDENCE.md) |
 | A8 | No migration applied; no new dependency; no external or paid service | ☑ | [DB migration report](PHASE5_DB_MIGRATION_REPORT.md); [security report](PHASE5_SECURITY_REPORT.md) §1.11 |
-| A9 | CI green on PR #15 | ☑ at `71865c3`; ☐ re-check on the final head | GitHub checks |
+| A9 | CI green on PR #15 | ☑ on the final head `0e36e68` (run 48260230885: Backend pass, Frontend pass) | GitHub checks |
 | A10 | Krishna has reviewed and approved PR #15 | ☐ | — |
 
 ## B. Frontend (Krishna)
