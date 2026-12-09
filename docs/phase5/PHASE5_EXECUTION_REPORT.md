@@ -1,0 +1,126 @@
+# EVORA Phase 5: Execution Report
+
+| | |
+|---|---|
+| Authorization | Krishna's *Phase 5 Master Implementation and Completion* approval (backend: Karteya; frontend: Krishna; approver: Krishna) |
+| Baseline | `main` @ `216aada` (code), Flyway V8 |
+| Evidence folder | `C:\EVORA_EVIDENCE\phase5_20261209\` (log numbers below refer to it) |
+| Report status | **Living document.** Updated after every milestone; becomes `PHASE5_FINAL_EXECUTION_REPORT.md` at M8 |
+
+Labels: **COMPLETED** · **IN PROGRESS** · **BLOCKED** · **AWAITING REVIEW** · **NOT STARTED**.
+
+## Milestone status
+
+| Milestone | Status | Summary |
+|---|---|---|
+| M0 Baseline and follow-up tracking | **COMPLETED** | §1–§3 below; [follow-up tracker](PHASE5_FOLLOWUP_TRACKER.md) |
+| M1 Vehicle Management | **AWAITING REVIEW**: backend done; frontend with Krishna | contract and frontend guide published; backend additions and tests green; no migration needed |
+| M2 Battery health and energy insights | NOT STARTED | next |
+| M3 Journey planning | NOT STARTED | |
+| M4 Charging station discovery | NOT STARTED | |
+| M5 Charging session management | NOT STARTED | |
+| M6 Notifications and reminders | NOT STARTED | needs a migration proposal (new tables) |
+| M7 Full integration and reliability | NOT STARTED | |
+| M8 Final acceptance | NOT STARTED | |
+
+---
+
+## 1. M0: Baseline verification (2026-12-09)
+
+| Check | Result |
+|---|---|
+| Authorized baseline | `main` = `216aada` locally |
+| Remote `origin/main` | **`64e9371`**: `216aada` plus PR #14 (README team banner, docs only). `216aada` is an ancestor; `backend/` and `frontend/` are **identical** to `216aada` (`git diff --quiet 216aada origin/main -- backend frontend`). **Non-blocking difference, recorded here.** Local `main` was fast-forwarded to `64e9371` (no rewrite) |
+| Working tree | clean |
+| Worktrees | `EVORA` (main), `EVORA-backend-phase3` (`feature/phase4-backend` @ `08540d5`), `EVORA-frontend-phase4` (`feature/phase4-frontend` @ `0949a28`). Untouched |
+| Phase 5 branches | `feature/phase5-backend` (backend, from `64e9371`) and `fix/f5-02-logout-token-in-url` (frontend auth fix, from `64e9371`) |
+| Flyway (`evora_dev`) | V1–V8 applied, `success=t`; the repository holds V1–V8 only, so **the next free version is V9** |
+| PostgreSQL schema `evora` | 14 tables: `battery_consumption_records`, `charging_connectors`, `charging_sessions`, `charging_stations`, `deleted_accounts`, `flyway_schema_history`, `journey_routes`, `journeys`, `sync_change_log`, `user_profiles`, `user_sync_state`, `vehicle_battery_spec_sources`, `vehicle_battery_specs`, `vehicles` |
+| Keycloak | dev container 26.8.2, realm `evora` (committed `backend/keycloak/evora-realm.json`). Public client `evora-mobile`, PKCE, redirect `evora://oauth/callback` and `exp://*`, self-registration on |
+| SQLite (app) | schema `user_version` 1, 12 tables: `cached_battery_specs`, `cached_stations`, `local_user_profiles`, `local_vehicles`, `local_journeys`, `local_journey_routes`, `local_charging_sessions`, `local_battery_records`, `journey_drafts`, `sync_outbox`, `sync_meta`, `sync_conflicts` |
+| CI | `.github/workflows/ci.yml` runs on push and PR: Backend (Java 25, `./mvnw clean verify` with PostgreSQL 17 Testcontainers) and Frontend (Node 22: `npm ci`, typecheck, `npm audit --omit=dev --audit-level=high`). Last run on `216aada`: success |
+| OpenAPI | springdoc, `/v3/api-docs` (token required since Phase 4) |
+| Roadmap difference | `docs/DEVELOPMENT_ROADMAP.md` describes Phase 5 as "Battery Intelligence, Telemetry & Agentic Recommendations". **This authorization's six modules are the governing scope.** The roadmap is to be updated at M8 |
+
+## 2. Repository structure (inspected, not assumed)
+
+### Backend (`backend/`)
+
+Spring Boot 4.2, Java 25.
+
+| Area | Contents |
+|---|---|
+| Controllers (9) | `Health`, `BatterySpec` (public), `Station` (public), `Profile` (`/me`), `Vehicle`, `Journey` (and routes), `ChargingSession`, `BatteryRecord`, `Sync` |
+| Endpoints | 32; inventory in the [API contracts §2](PHASE5_API_CONTRACTS.md) |
+| Conventions | RFC 9457 Problem Details; `expectedSyncVersion` optimistic concurrency on `PATCH`/`DELETE`; client-id idempotent creates; soft-delete tombstones; per-user `change_seq` feed (V8) |
+| Tests | 28 test classes plus 4 support classes. **Phase 4 baseline: 174 tests** (log `42_` of Phase 4) |
+| Live harness | `backend/e2e` |
+
+### Frontend (`frontend/`)
+
+Expo SDK 58, React Native 0.88, TypeScript.
+
+| Area | Contents |
+|---|---|
+| Routes | tabs Home, Planner, Stations, Vehicle, Settings; `journey/[id]`, `station/[id]`, `oauth/callback` |
+| Infrastructure | `authManager` (PKCE, secure storage, single-flight refresh), expo-sqlite store with repositories, outbox and `syncEngine` (create/patch/delete for every user entity), `SyncProvider`, zustand `uiStore`, zod API schemas |
+| Libraries | TanStack Query is installed |
+| Tests | Jest, 6 suites, 24 tests at baseline |
+
+### Modules already present from Phases 3–4
+
+Vehicle, battery record, journey/route, station and charging-session APIs, with frontend offline flows. **Not present: notifications and reminders** (M6, new).
+
+## 3. Risk register
+
+| ID | Risk | Likelihood / impact | Mitigation | Owner |
+|---|---|---|---|---|
+| R1 | Frontend and backend drift on contracts | M / H | one authoritative contract doc per module, published before implementation; the live harness exercises the real API | Karteya and Krishna |
+| R2 | Migration applied without review | L / H | proposals only. Disposable-DB test evidence before review; nothing is applied to `evora_dev` until Krishna authorizes | Karteya |
+| R3 | No free, trustworthy live station availability source | H / M | label all station data as static (source plus `lastStatusSyncedAt`); no scraping and no paid feeds | Karteya |
+| R4 | Routing and energy estimates mistaken for measurements | M / H | every estimate carries a source or confidence label (`routeSource`, `confidenceLevel`, `dataSource`) | Karteya and Krishna |
+| R5 | Remote push needs a paid or unapproved service | H / M | M6 uses local notifications on the device; the backend stores preferences and reminders only. `expo-notifications` needs dependency approval | Krishna |
+| R6 | Windows MAX_PATH blocks local Android builds | H / M | short-root export plus `buildStagingDirectory` workaround (Phase 4); document it in `frontend/docs` | Krishna |
+| R7 | iOS remains unverified | H / M | F5-06 checklist; never claimed without evidence | Karteya and Krishna |
+| R8 | Token or PII leakage in logs | L / H | F5-02 fix; harness checks API logs for bearer tokens; VIN never logged | Karteya |
+| R9 | Parallel work overwrites another developer's changes | L / H | separate branches, PR-only merges, no force-push | both |
+
+## 4. Milestone log
+
+### M1: Vehicle Management
+
+**Status: AWAITING REVIEW.** Backend COMPLETED; frontend with Krishna.
+
+| Item | Result |
+|---|---|
+| Existing implementation inspected | full CRUD with `PATCH`, soft delete, idempotent create, optimistic concurrency, ownership 404, sync feed. **No duplicate routes added; `PUT` not introduced** |
+| Gaps found and fixed (`0707644`) | (1) `GET /api/v1/vehicles?status=ACTIVE\|ARCHIVED`; (2) archiving clears the default; (3) an archived vehicle cannot become the default (400) |
+| Migration | **None needed.** The existing index `(user_id, vehicle_status) WHERE deleted_at IS NULL` serves the filter |
+| Dependencies | none added |
+| Contract | [PHASE5_API_CONTRACTS.md §1](PHASE5_API_CONTRACTS.md), with 3 decisions for Krishna in §1.9 |
+| Frontend specification | [PHASE5_FRONTEND_INTEGRATION_GUIDE.md](PHASE5_FRONTEND_INTEGRATION_GUIDE.md) M1 |
+| Backend tests | `VehicleApiIntegrationTest` 14/14. **Full regression `mvnw clean verify`: 176 tests, 0 failures, 0 errors, 0 skipped**, BUILD SUCCESS (log `10_`) |
+| Live E2E (throwaway PostgreSQL 17 + Keycloak 26.8.2 + jar) | **81/81 PASS** (log `13_`), including idempotent replay, stale-version 409, archive rules, cross-user isolation (10 checks) and per-user sync feed isolation. Account-deletion client 20/20. 0 API errors, 0 tokens in API logs |
+| Frontend work | **with Krishna**: detail, edit, archive/restore, delete confirmation, archived section, validation mapping |
+| Android verification | **NOT STARTED** for M1 additions; Krishna, after the frontend work |
+
+### Follow-ups progressed during M1
+
+| ID | Progress |
+|---|---|
+| F5-01 | **done**: harness `43a1066` and `3353211`, logs `11_`–`13_` |
+| F5-02 | **fix done**: `fe7e494` on `fix/f5-02-logout-token-in-url`; typecheck, lint and Jest 27/27 (logs `20_`–`22_`). Keycloak accepts the POST logout and ends the session (harness, log `13_`). **Android logcat re-check outstanding (Krishna)** |
+| F5-03 to F5-05 | inspected; recommendations awaiting Krishna's decision |
+| F5-06 | iOS checklist written |
+
+### Commits (Phase 5)
+
+| Commit | Branch | Content |
+|---|---|---|
+| `0707644` | `feature/phase5-backend` | M1 vehicle status filter and archive/default rules, with tests |
+| `43a1066` | `feature/phase5-backend` | F5-01 harness update |
+| `3353211` | `feature/phase5-backend` | F5-02 Keycloak POST-logout check in the harness |
+| `fe7e494` | `fix/f5-02-logout-token-in-url` | F5-02 frontend fix and Jest regression test |
+| (this doc set) | `feature/phase5-backend` | Phase 5 contracts, guide, tracker, matrix, report |
+
+**Next:** M2 Battery Health and Energy Insights. Publish the contract first, then implement in the backend.
