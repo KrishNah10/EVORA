@@ -1,6 +1,7 @@
 package com.evora.backend.controller;
 
 import com.evora.backend.config.DatabaseBacked;
+import com.evora.backend.dto.station.NearbyStationsResponse;
 import com.evora.backend.dto.station.StationResponse;
 import com.evora.backend.dto.station.StationSearchResponse;
 import com.evora.backend.entity.enums.ConnectorType;
@@ -45,6 +46,19 @@ public class StationController {
         return ResponseEntity.ok()
                 .cacheControl(cacheControl)
                 .body(stations.search(minLat, maxLat, minLon, maxLon, connectorType, minPowerKw, limit));
+    }
+
+    @GetMapping("/nearby")
+    @Operation(summary = "Charging stations within a radius of a point, nearest first", security = {})
+    public ResponseEntity<NearbyStationsResponse> nearby(
+            @RequestParam BigDecimal latitude, @RequestParam BigDecimal longitude,
+            @RequestParam(required = false) BigDecimal radiusKm,
+            @RequestParam(required = false) ConnectorType connectorType,
+            @RequestParam(required = false) BigDecimal minPowerKw,
+            @RequestParam(required = false) Integer limit) {
+        return ResponseEntity.ok()
+                .cacheControl(cacheControl)
+                .body(stations.nearby(latitude, longitude, radiusKm, connectorType, minPowerKw, limit));
     }
 
     @GetMapping("/{stationId}")

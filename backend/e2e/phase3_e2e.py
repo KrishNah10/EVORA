@@ -291,6 +291,12 @@ def stations():
           status == 200 and [s["id"] for s in found["stations"]] == [STATION_ID] and len(found["stations"][0]["connectors"]) == 1, str(status))
     check("station detail", api(token, "GET", f"/api/v1/stations/{STATION_ID}")[0] == 200)
     check("oversized search box -> 400", api(token, "GET", "/api/v1/stations?minLat=10&maxLat=13&minLon=77&maxLon=78")[0] == 400)
+    status, near, _ = api(None, "GET", "/api/v1/stations/nearby?latitude=12.98&longitude=77.60&radiusKm=5")
+    hit = near["stations"][0] if status == 200 and near["stations"] else {}
+    check("nearby search (public, no token): test station first, straight-line distance about 1.1 km",
+          status == 200 and near["distanceBasis"] == "STRAIGHT_LINE" and hit.get("station", {}).get("id") == STATION_ID
+          and 0.9 < hit.get("distanceKm", 0) < 1.3, f"{status} {hit.get('distanceKm')}")
+    check("nearby radius above 100 km -> 400", api(None, "GET", "/api/v1/stations/nearby?latitude=12.98&longitude=77.60&radiusKm=101")[0] == 400)
 
 
 def waypoints(*stops):
