@@ -17,8 +17,8 @@ Labels: **COMPLETED** · **IN PROGRESS** · **BLOCKED** · **AWAITING REVIEW** �
 | M1 Vehicle Management | **AWAITING REVIEW**: backend done; frontend with Krishna | contract and frontend guide published; backend additions and tests green; no migration needed |
 | M2 Battery health and energy insights | **AWAITING REVIEW**: backend done; frontend with Krishna | read-only insights and history endpoints with provenance labels; no migration; tests and live E2E green |
 | M3 Journey planning | **AWAITING REVIEW**: backend done; frontend with Krishna | deterministic, labelled energy-estimate endpoint; frontend finding P5-N01 (placeholder route numbers); no migration |
-| M4 Charging station discovery | IN PROGRESS | |
-| M5 Charging session management | NOT STARTED | |
+| M4 Charging station discovery | **AWAITING REVIEW**: backend done; frontend and data-source decision with Krishna | radius search; availability honesty rules; findings P5-N02 and P5-N03; no migration |
+| M5 Charging session management | IN PROGRESS | |
 | M6 Notifications and reminders | NOT STARTED | needs a migration proposal (new tables) |
 | M7 Full integration and reliability | NOT STARTED | |
 | M8 Final acceptance | NOT STARTED | |
@@ -137,6 +137,20 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | Live E2E | **93/93 PASS** (log `43_`), including 4 estimate checks. Deletion client 20/20; 0 API ERROR lines; 0 Bearer/password log lines |
 | Design correction during M3 | a foreign `vehicleId` now returns **400 on `vehicleId`** (not 404), matching journeys and sessions, where the vehicle is a body field |
 
+### M4: Charging Station Discovery
+
+**Status: AWAITING REVIEW.** Backend COMPLETED. The frontend and the data-source decision are with Krishna.
+
+| Item | Result |
+|---|---|
+| Existing implementation inspected | public bounding-box search (2° box, connector and power filters, stable order, truncation flag), detail, per-connector status with `statusSource` and `lastStatusSyncedAt`, `Cache-Control` and the per-IP rate limit. **No seed data, no importer, and no code that writes `LIVE_TELEMETRY`** |
+| Findings | **P5-N02:** the frontend shows "Kerala" for missing locations and searches a fixed Kerala box. **P5-N03:** there is no station data source |
+| Added | `GET /api/v1/stations/nearby`: radius ≤ 100 km (default 25), nearest first by haversine computed in PostgreSQL after a box pre-filter, `distanceBasis = STRAIGHT_LINE`, the same filters, `limit` ≤ 200 (default 50), truncation flag. It falls under the existing public-catalogue matcher, so it is public, cached and rate-limited |
+| Migration and dependencies | none. The existing `idx_charging_stations_geo` index serves the pre-filter |
+| Contract | [PHASE5_API_CONTRACTS.md §5](PHASE5_API_CONTRACTS.md), with availability honesty rules and 4 decisions for Krishna |
+| Backend tests | `StationNearbyApiIntegrationTest` **6/6**, `StationApiIntegrationTest` 14/14 (log `50_`). **Full regression: 199 tests, 0 failures, 0 errors, 0 skipped**, BUILD SUCCESS (log `51_`) |
+| Live E2E | **95/95 PASS** (log `52_`), including an anonymous nearby search (1.104 km) and the radius limit. Deletion client 20/20; 0 API ERROR lines; 0 Bearer/password log lines |
+
 ### Follow-ups progressed during M1
 
 | ID | Progress |
@@ -157,6 +171,7 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | (this doc set) | `feature/phase5-backend` | Phase 5 contracts, guide, tracker, matrix, report |
 | `ecb7cd3` | `feature/phase5-backend` | M2 battery insights endpoints, tests and E2E checks |
 | `ecaa5c1` | `feature/phase5-backend` | M2 contract, frontend guide, matrix, report |
-| (M3 code, M3 docs) | `feature/phase5-backend` | journey estimate endpoint, tests and E2E checks; M3 contract, guide, matrix, P5-N01 |
+| `a764eef`, `dad51db` | `feature/phase5-backend` | journey estimate endpoint, tests and E2E checks; M3 contract, guide, matrix, P5-N01 |
+| (M4 code, M4 docs) | `feature/phase5-backend` | nearby station search, tests and E2E checks; M4 contract, guide, matrix, P5-N02, P5-N03 |
 
-**Next:** M4 Charging Station Discovery.
+**Next:** M5 Charging Session Management.

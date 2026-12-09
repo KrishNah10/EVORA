@@ -4,7 +4,7 @@
 |---|---|
 | Maintained by | Karteya. Updated at every milestone |
 | Source | Phase 4 closure report §16 (evidence folder `C:\EVORA_EVIDENCE\phase4_final_execution_20261208\`) |
-| Last update | 2026-12-09 (M0–M3) |
+| Last update | 2026-12-09 (M0–M4) |
 
 Status values: **OPEN** · **IN PROGRESS** · **AWAITING REVIEW** · **AWAITING AUTHORIZATION** · **DEFERRED (accepted)** · **CLOSED**.
 
@@ -24,6 +24,8 @@ These are not Phase 4 follow-ups. They are tracked here so that none is lost.
 | ID | Item | Owner | Status | Evidence | Remaining action |
 |---|---|---|---|---|---|
 | P5-N01 | The offline journey route is created with fixed placeholder numbers (130 km, 210 min, 22.5 kWh) in `createJourneyOfflineFirst` (`frontend/src/services/sync/syncEngine.ts`) and synced as if they were real estimates | Krishna (frontend) | **OPEN** | found by inspection during M3. The backend alternative is ready: `POST /api/v1/journey-estimates` (contract §4) | Replace the placeholders with the server estimate online and the same formulas offline ([frontend guide M3](PHASE5_FRONTEND_INTEGRATION_GUIDE.md)) |
+| P5-N02 | Station screens show `'Kerala'` when a station has no city or address (`app/(tabs)/stations.tsx` line 141, `app/station/[id].tsx` line 61), and the station tab always searches a fixed Kerala box (lat 9.2–10.8) | Krishna (frontend) | **OPEN** | found by inspection during M4 | Show "Location not listed"; search around the user's chosen point or the map view, using `/stations/nearby` ([frontend guide M4](PHASE5_FRONTEND_INTEGRATION_GUIDE.md)) |
+| P5-N03 | No source of station data: no seed and no importer, so discovery shows only manually loaded stations | Krishna (decision) | **AWAITING DECISION** | contract §5.3 | Choose (a) a curated data migration, (b) Open Charge Map with external-service approval, or (c) defer |
 
 ---
 

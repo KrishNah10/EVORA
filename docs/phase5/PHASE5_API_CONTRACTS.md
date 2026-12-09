@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Karteya (backend). Reviewer and approver: Krishna |
 | Baseline | `main` @ `216aada` (code), Flyway V8 |
-| Status | **M1 Vehicle Management, M2 Battery Health and Energy Insights, M3 Journey Planning: published for review.** M4–M6: not started |
+| Status | **M1–M4 (vehicles, battery insights, journey planning, station discovery): published for review.** M5–M6: not started |
 
 This is the single authoritative Phase 5 API contract. It builds on, and does not repeat, the Phase 4 rules in [PHASE_4_ARCHITECTURE_CONTRACT.md](../PHASE_4_ARCHITECTURE_CONTRACT.md):
 - authentication boundaries (§2);
@@ -271,7 +271,7 @@ await api.patch<VehicleResponse>(`/api/v1/vehicles/${id}`, { expectedSyncVersion
 
 ---
 
-## 2. Modules 2–6: current endpoint inventory (M2 in §3, M3 in §4; M4–M6 follow)
+## 2. Modules 2–6: current endpoint inventory (M2 in §3, M3 in §4, M4 in §5; M5–M6 follow)
 
 These endpoints already exist and are covered by backend tests. Their Phase 5 contracts, with any additions, will be published at the start of each milestone.
 
@@ -279,7 +279,7 @@ These endpoints already exist and are covered by backend tests. Their Phase 5 co
 |---|---|---|
 | M2 Battery health and energy | `POST /api/v1/battery-records` (batch ≤ 500), `GET /api/v1/battery-records`, `GET /api/v1/battery-records/latest`, `GET /api/v1/battery-records/{recordId}` | **published in §3:** `GET /api/v1/battery-insights`, `GET /api/v1/battery-insights/history` |
 | M3 Journey planning | `GET`, `POST /api/v1/journeys`; `GET`, `PATCH`, `DELETE /api/v1/journeys/{journeyId}`; routes: `GET`, `POST /api/v1/journeys/{journeyId}/routes`, `GET …/routes/{routeId}`, `POST …/routes/{routeId}/select` | **published in §4:** `POST /api/v1/journey-estimates`; lifecycle and route rules restated |
-| M4 Charging station discovery | public `GET /api/v1/stations?minLat&maxLat&minLon&maxLon[&connectorType][&minPowerKw][&limit]` (bounding box; connector and power filters already exist), `GET /api/v1/stations/{stationId}` | static data versus live availability labelling; any further filters agreed with Krishna |
+| M4 Charging station discovery | public `GET /api/v1/stations?minLat&maxLat&minLon&maxLon[&connectorType][&minPowerKw][&limit]` (bounding box; connector and power filters already exist), `GET /api/v1/stations/{stationId}` | **published in §5:** `GET /api/v1/stations/nearby`; availability labelling rules |
 | M5 Charging sessions | `GET`, `POST /api/v1/charging-sessions`; `GET`, `PATCH`, `DELETE /api/v1/charging-sessions/{sessionId}` | lifecycle (start → complete) contract; duplicate-submission rules |
 | M6 Notifications and reminders | none | preferences and reminders resources. **New tables, so a migration proposal goes to Krishna for review first** |
 | Shared | `GET`, `PATCH`, `DELETE /api/v1/me`; `GET /api/v1/sync/changes`; `GET /api/v1/health` | — |
@@ -559,3 +559,87 @@ The calculation is deterministic and uses only the formulas below, so the app ca
 3. **Observed efficiency:** used only from all-telemetry readings covering ≥ 50 km in the last 90 days.
 4. **Foreign vehicle → 400 on `vehicleId`**, not 404. This matches journey and session creation, where the vehicle is a body field.
 5. **No routing provider in Phase 5.** If road geometry is wanted later, a free, self-hostable option (for example OSRM on OpenStreetMap data) needs a separate approval; it is out of Phase 5 scope.
+
+---
+
+## 5. Module 4: Charging Station Discovery (M4)
+
+**Status:** the catalogue and its search were implemented in Phases 3–4. Phase 5 adds a radius search (**[P5]**). The contract was published on 2026-12-09.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/stations?minLat&maxLat&minLon&maxLon[&connectorType][&minPowerKw][&limit]` | bounding-box search (box at most 2° × 2°; `limit` 1–200, default 100), ordered by name then id |
+| `GET` | `/api/v1/stations/nearby?latitude&longitude[&radiusKm][&connectorType][&minPowerKw][&limit]` | **[P5]** stations within a radius, nearest first |
+| `GET` | `/api/v1/stations/{stationId}` | detail with all connectors |
+
+**Public catalogue.** All three routes:
+- need no token; an `Authorization` header is ignored, even an invalid one;
+- send `Cache-Control: public, max-age=60`;
+- share the per-IP public-catalogue rate limit (default 60 requests per minute, burst 20).
+
+A station is returned by a search only if it has at least one connector that matches the filters. The result still lists **all** of its connectors.
+
+### 5.1 `GET /api/v1/stations/nearby` [P5]
+
+| Parameter | Rule |
+|---|---|
+| `latitude`, `longitude` | required; −90 to 90 and −180 to 180, otherwise 400 on that field |
+| `radiusKm` | optional; greater than 0 and at most 100, default 25, otherwise 400 on `radiusKm` |
+| `connectorType` | optional; one `ConnectorType` value |
+| `minPowerKw` | optional; ≥ 0 |
+| `limit` | optional; 1–200, default 50 |
+
+```json
+{
+  "latitude": 12.98, "longitude": 77.60, "radiusKm": 25,
+  "distanceBasis": "STRAIGHT_LINE",
+  "stations": [
+    { "distanceKm": 1.104, "station": { "id": "…", "name": "…", "connectors": [ … ], "…": "…" } }
+  ],
+  "truncated": false
+}
+```
+
+- `distanceKm` is the **great-circle (straight-line)** distance in km, 3 decimals, using the same haversine and Earth radius as the journey estimate. It is not a driving distance. `distanceBasis` is always `STRAIGHT_LINE` so the app can say so.
+- Results are ordered nearest first, then by id. `truncated = true` when more stations matched than `limit`. The nearest ones are always the ones returned.
+- The radius is a true circle. A candidate box (clamped at the poles and at ±180° longitude) is used only to narrow the search.
+- Stations in every `operationalStatus` are returned, so the app can show "Under maintenance" and similar states rather than hide them.
+
+### 5.2 Availability honesty rules
+
+Each station has `availabilitySource` and `lastStatusSyncedAt`. Each connector has `availabilityStatus` (`AVAILABLE`, `OCCUPIED`, `OUT_OF_ORDER`, `RESERVED`, `UNKNOWN`), `statusSource` (`LIVE_TELEMETRY`, `CACHED_FEED`, `COMMUNITY_REPORTED`, `ESTIMATED`) and `lastStatusSyncedAt`.
+
+1. **Calling a status "live".** A connector status may be presented as live only when **both** hold:
+   - `statusSource = LIVE_TELEMETRY`;
+   - `lastStatusSyncedAt` is less than 5 minutes old, measured on the device clock at display time. This matches the frontend's `fresh` tier.
+2. **Everything else is a past report.** Show it as "Last reported {status} · {age} ago · {source}". With no `lastStatusSyncedAt`, say "Status time unknown".
+3. **`ESTIMATED`** statuses are labelled "Estimated", and `UNKNOWN` is shown as unknown, never as available.
+4. **Current reality:** EVORA has **no live availability feed** and no station importer. No code in the repository writes `LIVE_TELEMETRY`, so today **no status qualifies as live**. Statuses are whatever was loaded into the catalogue.
+5. **Static fields are catalogue data:** name, address, operator, connectors, power and tariff. The app shows them as listed, using "Not listed" for missing values. **It never substitutes a made-up value** (see P5-N02).
+
+### 5.3 Catalogue data source (decision needed)
+
+The repository has **no station seed migration and no importer**. A database has whatever stations were loaded by hand, and the E2E harness inserts one test-only station. Discovery is only as useful as that data.
+
+Options for Krishna (no option is implemented):
+- **(a)** A curated CSV/JSON loaded by a reviewed, additive data migration or an admin script.
+- **(b)** A free open dataset such as Open Charge Map (CC BY-SA 4.0; attribution required; API key). This is a new external service, so it **needs explicit approval** under the Phase 5 rules.
+- **(c)** Defer to Phase 6.
+
+Until a source is decided, M4 is complete on the API side, but demonstrations depend on manually loaded data.
+
+### 5.4 Offline behaviour
+
+The frontend already caches station search results in SQLite (`catalogRepository.ts`) and computes freshness tiers (`fresh` < 5 min, `recent` < 60 min, otherwise `stale`).
+
+Offline, show cached stations with:
+- "catalogue synced {age} ago";
+- the availability rules above;
+- distances computed locally with the same haversine formula, labelled as straight-line.
+
+### 5.5 Decisions for Krishna (please confirm or change)
+
+1. **Nearby defaults:** radius 25 km (maximum 100 km); limit 50 (maximum 200).
+2. **Live threshold:** `LIVE_TELEMETRY` and less than 5 minutes old, the same as the frontend's `fresh` tier.
+3. **Station data source:** (a), (b) with approval, or (c); see §5.3.
+4. **All operational states returned** by search; the app shows the state.

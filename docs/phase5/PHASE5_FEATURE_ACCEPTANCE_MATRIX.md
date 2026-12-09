@@ -57,6 +57,21 @@ Evidence logs are in `C:\EVORA_EVIDENCE\phase5_20261209\`.
 
 **M3 overall: AWAITING REVIEW.** Backend items are verified; the frontend items, including P5-N01, are with Krishna.
 
-## M4–M6
+## M4: Charging Station Discovery
+
+| # | Criterion | Backend | Frontend / Android | Evidence |
+|---|---|---|---|---|
+| 1 | Bounding-box search with connector and power filters, detail | VERIFIED (Phases 3–4, unchanged) | VERIFIED (Phase 4) | `StationApiIntegrationTest` 14/14 |
+| 2 | Nearby search: nearest first, straight-line distances, true circle, filters, limit and truncation | VERIFIED | PENDING | `StationNearbyApiIntegrationTest` 6/6; E2E `52_` (1.104 km) |
+| 3 | Public, cacheable and rate-limited like the rest of the catalogue | VERIFIED | — | `nearbyIsPublicLikeTheRestOfTheCatalog`; `PublicCatalogRoutesTest` |
+| 4 | Static versus live labelling: only `LIVE_TELEMETRY` < 5 min may be called live; no live feed exists | VERIFIED (each status carries its source and time; nothing writes `LIVE_TELEMETRY`) | PARTIAL: "NOT guaranteed live" shown (Phase 4); **P5-N02** invented "Kerala" location | contract §5.2; tracker P5-N02 |
+| 5 | No paid or unapproved external station service | VERIFIED (none called) | — | commit diff |
+| 6 | Station data source | **AWAITING DECISION (P5-N03)** | — | contract §5.3 |
+| 7 | Backend tests pass; live stack | VERIFIED: full regression 199/0/0/0; live E2E 95/95 | — | logs `50_`, `51_`, `52_` |
+| 8 | Offline: cached stations with sync age | N/A | VERIFIED cache exists (Phase 4) / PENDING for nearby | — |
+
+**M4 overall: AWAITING REVIEW.** The backend API is verified. P5-N02 (frontend) and P5-N03 (data source decision) are open.
+
+## M5–M6
 
 Rows are added when each module's contract is published.

@@ -200,6 +200,51 @@ The route field `estimatedArrivalSocPct` must be 0–100. When `arrivalSocPct` i
 
 ---
 
-## M4–M6
+## M4: Charging Station Discovery
+
+The contract is in [PHASE5_API_CONTRACTS.md §5](PHASE5_API_CONTRACTS.md). The new endpoint is `GET /api/v1/stations/nearby`: public, with no token needed. No migration and no new dependency.
+
+### What already exists in the frontend
+
+- `searchStations` (bounding box) and `getStation` in `services/api/client.ts`.
+- A SQLite station cache and the freshness tiers `fresh` / `recent` / `stale` in `data/local/repositories/catalogRepository.ts`.
+- The stations tab and the station detail screen, which already show "NOT guaranteed live" and the status provenance.
+
+### Findings that need a frontend fix (P5-N02)
+
+1. `app/(tabs)/stations.tsx:141` and `app/station/[id].tsx:61` show **`'Kerala'`** when a station has no city or address. This invents a location. Show "Location not listed" instead.
+2. The stations tab always searches a fixed Kerala box (`minLat: 9.2`, `maxLat: 10.8`, …). Search around a point the user chooses (current location if permission is granted, a typed place, or the map centre) using `/stations/nearby`.
+
+### What M4 needs from the frontend
+
+1. **API client:** add `searchStationsNearby({latitude, longitude, radiusKm?, connectorType?, minPowerKw?, limit?})` with a zod schema for §5.1. It works without a token.
+2. **List rows:**
+   - "{distanceKm} km away (straight line)";
+   - connector types and max power;
+   - an availability label following contract §5.2. In practice today, "Last reported … · {age} ago" or "Status unknown". **Only `LIVE_TELEMETRY` less than 5 minutes old may say "Live".**
+3. **Filters:** connector type (default to the selected vehicle's primary connector) and minimum power. Radius chips: 10 / 25 / 50 / 100 km.
+4. **Truncation:** when `truncated` is true, say "Showing the nearest {n}" so users know there are more.
+5. **Operational state:** show `MAINTENANCE`, `OFFLINE` and `PLANNED` as badges rather than hiding the station.
+6. **Offline:** show cached results with "catalogue synced {age} ago", and compute distances locally with the same haversine (Earth radius 6371.0088 km).
+
+### Error handling
+
+| Response | App behaviour |
+|---|---|
+| 400 on `latitude`, `longitude`, `radiusKm` or `limit` | fix the input; this should not happen from the UI |
+| 429 | back off for `Retry-After` seconds; keep showing cached results |
+| 404 on station detail | the station was removed from the catalogue: drop it from the cache |
+
+### Acceptance checks for M4 (frontend side)
+
+1. A nearby search from a chosen point lists stations nearest first, with straight-line distances.
+2. No screen shows "Kerala", or any other made-up value, for a missing field.
+3. No status is labelled live unless it is `LIVE_TELEMETRY` and less than 5 minutes old.
+4. Offline: cached stations with their sync age; no crash.
+5. Connector and power filters narrow the results; the truncation notice appears when applicable.
+
+---
+
+## M5–M6
 
 Each module gets a section here when its contract is published (see the inventory in [PHASE5_API_CONTRACTS.md §2](PHASE5_API_CONTRACTS.md)).
