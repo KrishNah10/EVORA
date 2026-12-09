@@ -288,6 +288,25 @@ Sessions are shown on the journey detail screen.
 
 ---
 
-## M6
+## M6: Notifications and Reminders (PROPOSED; blocked)
 
-The M6 section will be added here when its contract is published (see the inventory in [PHASE5_API_CONTRACTS.md §2](PHASE5_API_CONTRACTS.md)).
+The proposed contract is in [PHASE5_API_CONTRACTS.md §7](PHASE5_API_CONTRACTS.md). **Nothing is live yet.** M6 needs two approvals:
+- migration V9 (see the [DB migration report](PHASE5_DB_MIGRATION_REPORT.md));
+- the npm dependency **`expo-notifications`**, for local notifications.
+
+Please do not add `expo-notifications` before approving it.
+
+### When approved, the frontend will need
+
+1. **SQLite:** `local_reminders`, mirroring §7.1, with outbox operations `REMINDER_CREATE`, `REMINDER_PATCH` and `REMINDER_DELETE` following the vehicle pattern (client id, `expectedSyncVersion`, conflict flow), and feed handling for the `REMINDER` entity type.
+2. **Preferences:** the new profile fields (§7.3) in Settings: reminders on/off, low-battery threshold (off or 5–50 %), quiet hours.
+3. **Scheduling:** after every sync pull, cancel and reschedule local notifications for active reminders. Respect `remindersEnabled` and quiet hours. Ask for notification permission only when the user creates their first reminder.
+4. **Low battery:** after a reading is recorded on the device, alert when `socPct < lowBatteryAlertPct`, at most once per charge cycle.
+5. **Honesty:** reminder texts state the user's chosen time; there are no predictions.
+
+### Acceptance checks for M6 (frontend side, after approval)
+
+1. A reminder created offline syncs once (no duplicate), and its notification fires at `dueAt`.
+2. Completing a repeating reminder moves it to the next due date on every device after sync.
+3. Quiet hours delay notifications; turning reminders off cancels all scheduled ones.
+4. Signing out cancels all scheduled notifications, so the next user sees none of them.

@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Karteya (backend). Reviewer and approver: Krishna |
 | Baseline | `main` @ `216aada` (code), Flyway V8 |
-| Status | **M1–M5 (vehicles, battery insights, journey planning, station discovery, charging sessions): published for review.** M6: not started |
+| Status | **M1–M5 (vehicles, battery insights, journey planning, station discovery, charging sessions): published for review. M6 (notifications and reminders): PROPOSED, blocked on V9 migration approval** |
 
 This is the single authoritative Phase 5 API contract. It builds on, and does not repeat, the Phase 4 rules in [PHASE_4_ARCHITECTURE_CONTRACT.md](../PHASE_4_ARCHITECTURE_CONTRACT.md):
 - authentication boundaries (§2);
@@ -271,7 +271,7 @@ await api.patch<VehicleResponse>(`/api/v1/vehicles/${id}`, { expectedSyncVersion
 
 ---
 
-## 2. Modules 2–6: current endpoint inventory (M2 in §3, M3 in §4, M4 in §5, M5 in §6; M6 follows)
+## 2. Modules 2–6: current endpoint inventory (M2 in §3, M3 in §4, M4 in §5, M5 in §6, M6 proposed in §7)
 
 These endpoints already exist and are covered by backend tests. Their Phase 5 contracts, with any additions, will be published at the start of each milestone.
 
@@ -281,7 +281,7 @@ These endpoints already exist and are covered by backend tests. Their Phase 5 co
 | M3 Journey planning | `GET`, `POST /api/v1/journeys`; `GET`, `PATCH`, `DELETE /api/v1/journeys/{journeyId}`; routes: `GET`, `POST /api/v1/journeys/{journeyId}/routes`, `GET …/routes/{routeId}`, `POST …/routes/{routeId}/select` | **published in §4:** `POST /api/v1/journey-estimates`; lifecycle and route rules restated |
 | M4 Charging station discovery | public `GET /api/v1/stations?minLat&maxLat&minLon&maxLon[&connectorType][&minPowerKw][&limit]` (bounding box; connector and power filters already exist), `GET /api/v1/stations/{stationId}` | **published in §5:** `GET /api/v1/stations/nearby`; availability labelling rules |
 | M5 Charging sessions | `GET`, `POST /api/v1/charging-sessions`; `GET`, `PATCH`, `DELETE /api/v1/charging-sessions/{sessionId}` | **published in §6:** lifecycle restated; one session in progress per vehicle; SoC rule; `GET /api/v1/charging-sessions/summary` |
-| M6 Notifications and reminders | none | preferences and reminders resources. **New tables, so a migration proposal goes to Krishna for review first** |
+| M6 Notifications and reminders | none | **proposed in §7** (needs V9; not applied): `/api/v1/reminders`, preference fields on `/api/v1/me` |
 | Shared | `GET`, `PATCH`, `DELETE /api/v1/me`; `GET /api/v1/sync/changes`; `GET /api/v1/health` | — |
 
 ---
@@ -740,3 +740,77 @@ Without a token the response is 401.
 2. **`CPO_RECEIPT` counts as `MEASURED`**, because the operator meters and bills it.
 3. **The summary window is on `startedAt`**, so a never-started session is not counted.
 4. **The single-active rule is enforced in the service**, under the per-user lock, not by a partial unique index, so no migration is needed. A database-level guarantee would need a reviewed V9 migration and can be proposed if wanted.
+
+---
+
+## 7. Module 6: Notifications and Reminders (M6): PROPOSED
+
+**Status: PROPOSED. Blocked on two approvals:**
+1. **Migration V9** (new `reminders` table, preference columns on `user_profiles`, `REMINDER` added to the feed's entity types). The proposal is at [migrations/V9__reminders_and_notification_preferences.PROPOSED.sql](migrations/V9__reminders_and_notification_preferences.PROPOSED.sql), tested on a disposable database (32/32), with details in [PHASE5_DB_MIGRATION_REPORT.md](PHASE5_DB_MIGRATION_REPORT.md). **It has not been applied anywhere except throwaway test containers.**
+2. **The frontend dependency `expo-notifications`**, for local (on-device) notifications. Its use and its permissions need Krishna's approval as a new npm dependency.
+
+Nothing below is live on `feature/phase5-backend`. The endpoints are implemented only after V9 is approved.
+
+**Delivery model.** Notifications are **local**: the app schedules them on the device from synced reminders and preferences.
+- The server sends **no push notifications**.
+- The server stores **no push tokens**.
+- No push service is used (FCM, APNs or a paid provider).
+
+This keeps M6 free and avoids an unapproved external service.
+
+### 7.1 Reminder object (`ReminderResponse`)
+
+| Field | Type | Rule |
+|---|---|---|
+| `id` | UUID | client id allowed; create is idempotent |
+| `vehicleId` | UUID or null | one of the caller's live vehicles, otherwise 400 on `vehicleId` |
+| `journeyId` | UUID or null | one of the caller's live journeys; only for `JOURNEY_DEPARTURE` (400 otherwise) |
+| `reminderType` | enum | `CHARGE_BY`, `JOURNEY_DEPARTURE`, `SERVICE_DUE`, `TYRE_CHECK`, `CUSTOM` |
+| `title` | string | 1–120 characters, trimmed, not blank |
+| `note` | string or null | ≤ 500 characters |
+| `dueAt` | instant | required |
+| `repeatEveryDays` | int or null | 1–366 |
+| `reminderStatus` | enum | `ACTIVE`, `COMPLETED`, `DISMISSED` |
+| `completedAt` | instant or null | set by the server exactly when the status is `COMPLETED` |
+| `syncVersion`, `changeSeq`, `clientUpdatedAt`, `createdAt`, `updatedAt` | | Phase 4 sync fields |
+
+### 7.2 Endpoints (after approval)
+
+| Method | Path | Rule |
+|---|---|---|
+| `GET` | `/api/v1/reminders[?status][&vehicleId]` | the caller's live reminders, by `dueAt` then id |
+| `POST` | `/api/v1/reminders` | create. A replay returns 200 `Idempotent-Replay`; a different payload or a foreign id returns 409; a deleted id returns 410 |
+| `GET` | `/api/v1/reminders/{id}` | 404 when it is not the caller's or is deleted |
+| `PATCH` | `/api/v1/reminders/{id}` | `expectedSyncVersion` required; 409 with `record` when stale |
+| `DELETE` | `/api/v1/reminders/{id}?expectedSyncVersion=` | soft delete, which becomes a feed `DELETE` tombstone |
+
+**Status changes.**
+- `ACTIVE` can become `COMPLETED` or `DISMISSED`.
+- `COMPLETED` and `DISMISSED` can become `ACTIVE` again (reopen, which clears `completedAt`).
+- **Completing a repeating reminder** does not finish it: `dueAt` moves forward by `repeatEveryDays` (repeatedly, until it is in the future) and the status stays `ACTIVE`.
+
+**Sync feed.** Reminders appear as entity type `REMINDER`, with a `reminder` payload or a tombstone, in the same per-user `changeSeq` order as everything else. The V9 triggers reuse the V8 functions unchanged.
+
+### 7.3 Notification preferences (fields added to `GET`/`PATCH /api/v1/me`)
+
+| Field | Default | `PATCH` rule |
+|---|---|---|
+| `remindersEnabled` | `true` | boolean |
+| `lowBatteryAlertPct` | `null` (off) | 5–50; send `0` to turn the alert off |
+| `quietHoursStart`, `quietHoursEnd` | `null` | `"HH:mm"`, both or neither; send both as `""` to clear; may wrap past midnight (22:00–06:00), in the profile `timezone` |
+
+They sync as part of `USER_PROFILE`, so no new feed type is needed.
+
+### 7.4 What the app does with them (frontend)
+
+- **Schedule local notifications** for active reminders. Skip them while `remindersEnabled = false`, and delay them during quiet hours.
+- **Reschedule** after every sync pull, since reminders and preferences may change on another device.
+- **Low battery:** show an alert when a battery reading taken on the device falls below `lowBatteryAlertPct`. The device decides this from its own readings; the server does not watch battery levels.
+- **Never claim certainty:** a "charge by" reminder states the time the user chose, not a prediction.
+
+### 7.5 Decisions for Krishna
+
+1. **Approve, change or reject V9** (see the migration report).
+2. **Approve or reject `expo-notifications`** (Expo's free local-notification module; no push service).
+3. **Repeating reminders roll forward** on completion, rather than creating a new reminder each time.
+4. **Preferences live on the profile** rather than in a separate table.

@@ -19,7 +19,7 @@ Labels: **COMPLETED** · **IN PROGRESS** · **BLOCKED** · **AWAITING REVIEW** �
 | M3 Journey planning | **AWAITING REVIEW**: backend done; frontend with Krishna | deterministic, labelled energy-estimate endpoint; frontend finding P5-N01 (placeholder route numbers); no migration |
 | M4 Charging station discovery | **AWAITING REVIEW**: backend done; frontend and data-source decision with Krishna | radius search; availability honesty rules; findings P5-N02 and P5-N03; no migration |
 | M5 Charging session management | **AWAITING REVIEW**: backend done; frontend with Krishna | one session in progress per vehicle; SoC rule; summary endpoint; no migration |
-| M6 Notifications and reminders | NOT STARTED | needs a migration proposal (new tables) |
+| M6 Notifications and reminders | **BLOCKED (proposal ready)** | V9 proposal tested on a disposable DB (32/32), **not applied**; awaiting Krishna's approval of V9 and of `expo-notifications` |
 | M7 Full integration and reliability | NOT STARTED | |
 | M8 Final acceptance | NOT STARTED | |
 
@@ -164,6 +164,19 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | Backend tests | `ChargingSessionLifecycleApiIntegrationTest` **6/6**; existing `ChargingSessionApiIntegrationTest` 18/18 unchanged (log `60_`). **Full regression: 205 tests, 0 failures, 0 errors, 0 skipped**, BUILD SUCCESS (log `61_`) |
 | Live E2E | **101/101 PASS** (log `62_`), including 6 M5 checks. Deletion client 20/20; 0 API ERROR lines; 0 Bearer/password log lines |
 
+### M6: Notifications and Reminders
+
+**Status: BLOCKED (proposal ready).**
+
+| Item | Result |
+|---|---|
+| Existing implementation inspected | there are no notification or reminder tables, endpoints or frontend modules; `expo-notifications` is not a dependency |
+| Proposal | V9 adds a `reminders` table (offline-first, with composite FKs, CHECKs and feed triggers reusing the V8 functions) and preference columns on `user_profiles`, and widens the feed entity-type CHECK with `REMINDER`. File: `docs/phase5/migrations/V9__…PROPOSED.sql`, **outside the Flyway path** |
+| Test | disposable PostgreSQL 17.11: V1–V8, seed data, V9, then **32/32 checks PASS** (log `70_`) |
+| Applied | **nowhere** (only throwaway containers) |
+| Contract | [PHASE5_API_CONTRACTS.md §7](PHASE5_API_CONTRACTS.md), marked PROPOSED; delivery is local notifications only, with no push service |
+| Blockers | (1) Krishna's authorization of V9 ([migration report §3.6](PHASE5_DB_MIGRATION_REPORT.md)); (2) approval of the `expo-notifications` npm dependency |
+
 ### Follow-ups progressed during M1
 
 | ID | Progress |
@@ -186,6 +199,7 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | `ecaa5c1` | `feature/phase5-backend` | M2 contract, frontend guide, matrix, report |
 | `a764eef`, `dad51db` | `feature/phase5-backend` | journey estimate endpoint, tests and E2E checks; M3 contract, guide, matrix, P5-N01 |
 | `de033fc`, `4231ff1` | `feature/phase5-backend` | nearby station search, tests and E2E checks; M4 contract, guide, matrix, P5-N02, P5-N03 |
-| (M5 code, M5 docs) | `feature/phase5-backend` | session rules and summary, tests and E2E checks; M5 contract, guide, matrix |
+| `40153ae`, `77265bc` | `feature/phase5-backend` | session rules and summary, tests and E2E checks; M5 contract, guide, matrix |
+| (M6 proposal) | `feature/phase5-backend` | V9 proposal (not applied), disposable-DB test script, migration report, M6 contract |
 
-**Next:** M6 Notifications and Reminders (migration proposal for review).
+**Next:** M7 full integration and M8 acceptance package. M6 implementation resumes after approval.

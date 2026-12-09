@@ -86,6 +86,15 @@ Evidence logs are in `C:\EVORA_EVIDENCE\phase5_20261209\`.
 
 **M5 overall: AWAITING REVIEW.** Backend items are verified; the frontend items are with Krishna.
 
-## M6
+## M6: Notifications and Reminders (PROPOSED; blocked on approvals)
 
-Rows are added when the M6 contract is published.
+| # | Criterion | Backend | Frontend / Android | Evidence |
+|---|---|---|---|---|
+| 1 | Schema proposal is additive and safe on a populated V8 database | VERIFIED on a disposable DB only (32/32) | — | log `70_`; [DB migration report](PHASE5_DB_MIGRATION_REPORT.md) |
+| 2 | V9 reviewed and authorized | **BLOCKED: awaiting Krishna** | — | migration report §3.6 |
+| 3 | Reminder CRUD, offline-first, sync feed `REMINDER` | NOT STARTED (needs item 2) | NOT STARTED | — |
+| 4 | Preferences on the profile (enabled, low-battery threshold, quiet hours) | NOT STARTED (needs item 2) | NOT STARTED | — |
+| 5 | Local notifications only; no push service and no push tokens | design VERIFIED (contract §7) | **BLOCKED: `expo-notifications` needs approval** | contract §7 |
+| 6 | Owner isolation, account-deletion cascade | VERIFIED at DB level on a disposable DB (composite FK; cascade) | — | log `70_` |
+
+**M6 overall: BLOCKED (proposal ready).** Nothing is applied. Implementation starts after the approvals in migration report §3.6.
