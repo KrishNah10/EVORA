@@ -72,6 +72,20 @@ Evidence logs are in `C:\EVORA_EVIDENCE\phase5_20261209\`.
 
 **M4 overall: AWAITING REVIEW.** The backend API is verified. P5-N02 (frontend) and P5-N03 (data source decision) are open.
 
-## M5–M6
+## M5: Charging Session Management
 
-Rows are added when each module's contract is published.
+| # | Criterion | Backend | Frontend / Android | Evidence |
+|---|---|---|---|---|
+| 1 | Session CRUD, lifecycle transitions, timestamps, late corrections | VERIFIED (Phases 3–4, unchanged) | VERIFIED for logging (Phase 4); lifecycle buttons PENDING | `ChargingSessionApiIntegrationTest` 18/18; E2E `62_` sessions block |
+| 2 | No duplicate sessions: idempotent create replay; one session in progress per vehicle (409 `active-session-conflict` with `activeSessionId`) | VERIFIED | PENDING (local prevention, 409 mapping) | `aVehicleChargesInOnlyOneSessionAtATime`, `movingAnActiveSessionOntoABusyVehicle…`; E2E `62_` |
+| 3 | Charging never lowers SoC (end ≥ start) | VERIFIED | PENDING | `chargingNeverLowersTheStateOfCharge`; E2E `62_` |
+| 4 | Summary: counts by status; completed energy and cost with "N of M" and provenance; no invented average | VERIFIED | PENDING | `summaryTotals…`, `anEmptySummary…`; E2E `62_` (₹20.57/kWh) |
+| 5 | Owner isolation (summary filter on another user's vehicle → 404; another user sees zeros) | VERIFIED | PENDING | `summaryIsOwnerScopedAndValidated`; E2E `62_` |
+| 6 | Backend tests pass; live stack | VERIFIED: `ChargingSessionLifecycleApiIntegrationTest` 6/6; full regression 205/0/0/0; live E2E 101/101 | — | logs `60_`, `61_`, `62_` |
+| 7 | Offline: start/complete offline, then sync to exactly one session | VERIFIED for create (Phase 4) | PENDING re-run with the new rule | — |
+
+**M5 overall: AWAITING REVIEW.** Backend items are verified; the frontend items are with Krishna.
+
+## M6
+
+Rows are added when the M6 contract is published.

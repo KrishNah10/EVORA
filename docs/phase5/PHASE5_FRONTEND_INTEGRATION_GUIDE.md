@@ -245,6 +245,49 @@ The contract is in [PHASE5_API_CONTRACTS.md §5](PHASE5_API_CONTRACTS.md). The n
 
 ---
 
-## M5–M6
+## M5: Charging Session Management
 
-Each module gets a section here when its contract is published (see the inventory in [PHASE5_API_CONTRACTS.md §2](PHASE5_API_CONTRACTS.md)).
+The contract is in [PHASE5_API_CONTRACTS.md §6](PHASE5_API_CONTRACTS.md). No migration and no new dependency.
+
+### What already exists in the frontend
+
+`logChargingSessionOfflineFirst` (`src/services/sync/syncEngine.ts`, about line 692):
+- creates a session as `IN_PROGRESS` when there is no `endSocPct`, otherwise as `COMPLETED`;
+- always uses `dataSource: 'MANUAL'`;
+- sets `startedAt = endedAt = now` for a completed session.
+
+Sessions are shown on the journey detail screen.
+
+### What M5 needs from the frontend
+
+1. **Prevent a second active session** for the same vehicle locally. Before creating an `IN_PROGRESS` session, check `local_charging_sessions` for one in progress on that vehicle and offer "End current session" instead. The server returns 409 `active-session-conflict`, which becomes `FAILED_PERMANENT` in the outbox, so preventing it is the good path.
+2. **Map the new 409:** in `services/api/client.ts`, recognise `type` ending in `/active-session-conflict` and surface `activeSessionId` (for example as a new `CONFLICT_ACTIVE_SESSION` kind, or with a message), so the failed outbox item can link to the session.
+3. **Validate SoC on the device:** end SoC ≥ start SoC, the same message as the server ("must not be below startSocPct").
+4. **Logged sessions:** ask for the real start and end times instead of using `now` for both. A zero-length session distorts history and the summary window. If the user doesn't know the times, keep `startedAt` as the time they logged it and leave `endedAt` empty, rather than inventing a duration.
+5. **Lifecycle buttons:** start / complete / abort / mark failed through `PATCH` with `sessionStatus`, following the table in contract §6.1. Hide transitions the table does not allow.
+6. **Charging summary card** (per vehicle and overall) from `/charging-sessions/summary`:
+   - energy, cost and average ₹/kWh, each with "from N of M sessions" (`sessionsWithEnergy`, `sessionsWithCost`) and a provenance badge (shared with M2);
+   - when `averageCostPerKwhInr` is `null`, show "Not enough cost data".
+
+### Error handling
+
+| Response | App behaviour |
+|---|---|
+| 409 `active-session-conflict` | show "This vehicle is already charging" with a link to `activeSessionId` |
+| 400 `endSocPct` | "End charge can't be lower than start charge" |
+| 400 `sessionStatus` | refresh; the transition is no longer allowed |
+| 409 sync conflict on `PATCH` | the standard conflict flow |
+
+### Acceptance checks for M5 (frontend side)
+
+1. Starting a second session on the same vehicle is blocked in the UI; on a race, the failed item shows the active session.
+2. End SoC below start SoC is rejected before sending.
+3. A logged session keeps the times the user entered.
+4. Summary totals match the server, with "N of M sessions" and provenance badges; there is no average when there is no cost data.
+5. Offline: start and complete a session, then sync. Exactly one session, no duplicates, and the lifecycle timestamps are kept.
+
+---
+
+## M6
+
+The M6 section will be added here when its contract is published (see the inventory in [PHASE5_API_CONTRACTS.md §2](PHASE5_API_CONTRACTS.md)).

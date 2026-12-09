@@ -18,7 +18,7 @@ Labels: **COMPLETED** · **IN PROGRESS** · **BLOCKED** · **AWAITING REVIEW** �
 | M2 Battery health and energy insights | **AWAITING REVIEW**: backend done; frontend with Krishna | read-only insights and history endpoints with provenance labels; no migration; tests and live E2E green |
 | M3 Journey planning | **AWAITING REVIEW**: backend done; frontend with Krishna | deterministic, labelled energy-estimate endpoint; frontend finding P5-N01 (placeholder route numbers); no migration |
 | M4 Charging station discovery | **AWAITING REVIEW**: backend done; frontend and data-source decision with Krishna | radius search; availability honesty rules; findings P5-N02 and P5-N03; no migration |
-| M5 Charging session management | IN PROGRESS | |
+| M5 Charging session management | **AWAITING REVIEW**: backend done; frontend with Krishna | one session in progress per vehicle; SoC rule; summary endpoint; no migration |
 | M6 Notifications and reminders | NOT STARTED | needs a migration proposal (new tables) |
 | M7 Full integration and reliability | NOT STARTED | |
 | M8 Final acceptance | NOT STARTED | |
@@ -151,6 +151,19 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | Backend tests | `StationNearbyApiIntegrationTest` **6/6**, `StationApiIntegrationTest` 14/14 (log `50_`). **Full regression: 199 tests, 0 failures, 0 errors, 0 skipped**, BUILD SUCCESS (log `51_`) |
 | Live E2E | **95/95 PASS** (log `52_`), including an anonymous nearby search (1.104 km) and the radius limit. Deletion client 20/20; 0 API ERROR lines; 0 Bearer/password log lines |
 
+### M5: Charging Session Management
+
+**Status: AWAITING REVIEW.** Backend COMPLETED; frontend with Krishna.
+
+| Item | Result |
+|---|---|
+| Existing implementation inspected | sessions with idempotent create, OCC, soft delete, a 5-state lifecycle with final states, automatic `startedAt`/`endedAt`, catalogue location checks. **Gaps:** a vehicle could have several sessions in progress; end SoC could be below start SoC; there were no totals |
+| Added | (1) one `IN_PROGRESS` session per vehicle: 409 `active-session-conflict` with `activeSessionId`, checked on create, status change and vehicle change, under the per-user sync lock. (2) `endSocPct` ≥ `startSocPct`. (3) `GET /api/v1/charging-sessions/summary`: counts by status, completed energy and cost with "sessions reporting" counts, weakest provenance, and an average ₹/kWh only from sessions reporting both |
+| Migration and dependencies | none. The rule is enforced in the service. A database-level partial unique index would need a reviewed migration; it is offered as an option in contract §6.5 |
+| Contract | [PHASE5_API_CONTRACTS.md §6](PHASE5_API_CONTRACTS.md), with 4 decisions for Krishna |
+| Backend tests | `ChargingSessionLifecycleApiIntegrationTest` **6/6**; existing `ChargingSessionApiIntegrationTest` 18/18 unchanged (log `60_`). **Full regression: 205 tests, 0 failures, 0 errors, 0 skipped**, BUILD SUCCESS (log `61_`) |
+| Live E2E | **101/101 PASS** (log `62_`), including 6 M5 checks. Deletion client 20/20; 0 API ERROR lines; 0 Bearer/password log lines |
+
 ### Follow-ups progressed during M1
 
 | ID | Progress |
@@ -172,6 +185,7 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | `ecb7cd3` | `feature/phase5-backend` | M2 battery insights endpoints, tests and E2E checks |
 | `ecaa5c1` | `feature/phase5-backend` | M2 contract, frontend guide, matrix, report |
 | `a764eef`, `dad51db` | `feature/phase5-backend` | journey estimate endpoint, tests and E2E checks; M3 contract, guide, matrix, P5-N01 |
-| (M4 code, M4 docs) | `feature/phase5-backend` | nearby station search, tests and E2E checks; M4 contract, guide, matrix, P5-N02, P5-N03 |
+| `de033fc`, `4231ff1` | `feature/phase5-backend` | nearby station search, tests and E2E checks; M4 contract, guide, matrix, P5-N02, P5-N03 |
+| (M5 code, M5 docs) | `feature/phase5-backend` | session rules and summary, tests and E2E checks; M5 contract, guide, matrix |
 
-**Next:** M5 Charging Session Management.
+**Next:** M6 Notifications and Reminders (migration proposal for review).

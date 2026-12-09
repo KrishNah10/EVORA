@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Karteya (backend). Reviewer and approver: Krishna |
 | Baseline | `main` @ `216aada` (code), Flyway V8 |
-| Status | **M1–M4 (vehicles, battery insights, journey planning, station discovery): published for review.** M5–M6: not started |
+| Status | **M1–M5 (vehicles, battery insights, journey planning, station discovery, charging sessions): published for review.** M6: not started |
 
 This is the single authoritative Phase 5 API contract. It builds on, and does not repeat, the Phase 4 rules in [PHASE_4_ARCHITECTURE_CONTRACT.md](../PHASE_4_ARCHITECTURE_CONTRACT.md):
 - authentication boundaries (§2);
@@ -271,7 +271,7 @@ await api.patch<VehicleResponse>(`/api/v1/vehicles/${id}`, { expectedSyncVersion
 
 ---
 
-## 2. Modules 2–6: current endpoint inventory (M2 in §3, M3 in §4, M4 in §5; M5–M6 follow)
+## 2. Modules 2–6: current endpoint inventory (M2 in §3, M3 in §4, M4 in §5, M5 in §6; M6 follows)
 
 These endpoints already exist and are covered by backend tests. Their Phase 5 contracts, with any additions, will be published at the start of each milestone.
 
@@ -280,7 +280,7 @@ These endpoints already exist and are covered by backend tests. Their Phase 5 co
 | M2 Battery health and energy | `POST /api/v1/battery-records` (batch ≤ 500), `GET /api/v1/battery-records`, `GET /api/v1/battery-records/latest`, `GET /api/v1/battery-records/{recordId}` | **published in §3:** `GET /api/v1/battery-insights`, `GET /api/v1/battery-insights/history` |
 | M3 Journey planning | `GET`, `POST /api/v1/journeys`; `GET`, `PATCH`, `DELETE /api/v1/journeys/{journeyId}`; routes: `GET`, `POST /api/v1/journeys/{journeyId}/routes`, `GET …/routes/{routeId}`, `POST …/routes/{routeId}/select` | **published in §4:** `POST /api/v1/journey-estimates`; lifecycle and route rules restated |
 | M4 Charging station discovery | public `GET /api/v1/stations?minLat&maxLat&minLon&maxLon[&connectorType][&minPowerKw][&limit]` (bounding box; connector and power filters already exist), `GET /api/v1/stations/{stationId}` | **published in §5:** `GET /api/v1/stations/nearby`; availability labelling rules |
-| M5 Charging sessions | `GET`, `POST /api/v1/charging-sessions`; `GET`, `PATCH`, `DELETE /api/v1/charging-sessions/{sessionId}` | lifecycle (start → complete) contract; duplicate-submission rules |
+| M5 Charging sessions | `GET`, `POST /api/v1/charging-sessions`; `GET`, `PATCH`, `DELETE /api/v1/charging-sessions/{sessionId}` | **published in §6:** lifecycle restated; one session in progress per vehicle; SoC rule; `GET /api/v1/charging-sessions/summary` |
 | M6 Notifications and reminders | none | preferences and reminders resources. **New tables, so a migration proposal goes to Krishna for review first** |
 | Shared | `GET`, `PATCH`, `DELETE /api/v1/me`; `GET /api/v1/sync/changes`; `GET /api/v1/health` | — |
 
@@ -643,3 +643,100 @@ Offline, show cached stations with:
 2. **Live threshold:** `LIVE_TELEMETRY` and less than 5 minutes old, the same as the frontend's `fresh` tier.
 3. **Station data source:** (a), (b) with approval, or (c); see §5.3.
 4. **All operational states returned** by search; the app shows the state.
+
+---
+
+## 6. Module 5: Charging Session Management (M5)
+
+**Status:** sessions were implemented in Phases 3–4. Phase 5 adds two rules and a summary (**[P5]**). The contract was published on 2026-12-09.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/charging-sessions[?journeyId]` | the caller's live sessions |
+| `POST` | `/api/v1/charging-sessions` | start, plan or log a session (idempotent with a client id) |
+| `GET`, `PATCH`, `DELETE` | `/api/v1/charging-sessions/{sessionId}` | detail, update or status change (`expectedSyncVersion`), soft delete |
+| `GET` | `/api/v1/charging-sessions/summary[?vehicleId][&from][&to]` | **[P5]** totals over a window |
+
+### 6.1 Lifecycle (existing; unchanged)
+
+| From | Allowed to |
+|---|---|
+| `PLANNED` | `IN_PROGRESS`, `ABORTED`, `FAILED` |
+| `IN_PROGRESS` | `COMPLETED`, `ABORTED`, `FAILED` |
+| `COMPLETED`, `ABORTED`, `FAILED` | (final) |
+
+- **Status on create:** a session can be created directly in any status, for example `COMPLETED` to log a past session with the phone's own `startedAt` and `endedAt`. The default is `PLANNED`.
+- **Timestamps:**
+  - entering `IN_PROGRESS` sets `startedAt` when it is missing;
+  - leaving `IN_PROGRESS` sets `endedAt` when it is missing;
+  - `endedAt` cannot be before `startedAt` (400 on `endedAt`).
+- **Late corrections:** fields can still be corrected after a session is final (a receipt arriving later). The status cannot change.
+- **Location:** `connectorId` requires `stationId` and must belong to that station. `adHocLocationName` is for places outside the catalogue (for example "Home wall box").
+- **`dataSource`** is required: `TELEMETRY`, `CPO_RECEIPT`, `MANUAL` or `ESTIMATED`.
+- **Duplicate submissions:** a client id makes `POST` idempotent. A replay returns 200 `Idempotent-Replay: true`; a different payload or another user's id returns 409; a deleted id returns 410 (Phase 4 contract §5).
+
+### 6.2 New rules [P5]
+
+1. **One session in progress per vehicle.** A vehicle cannot charge in two places at once. Creating a session, or changing one, so that a vehicle would have two live `IN_PROGRESS` sessions returns:
+
+   ```json
+   {
+     "type": "https://evora.app/problems/active-session-conflict",
+     "title": "Charging session already in progress",
+     "status": 409,
+     "detail": "This vehicle already has a charging session in progress.",
+     "activeSessionId": "…"
+   }
+   ```
+
+   The rule covers three cases:
+   - a create with `sessionStatus: IN_PROGRESS`;
+   - a `PATCH` to `IN_PROGRESS`;
+   - moving an in-progress session to another vehicle with `vehicleId`.
+
+   Deleted sessions do not count. Other vehicles of the same user are not affected. A replay of the original create still returns 200, not 409. Every session write holds the caller's sync lock, so two concurrent starts cannot both pass. No migration was needed.
+2. **Charging never lowers the state of charge.** When both are known, `endSocPct` must be ≥ `startSocPct`, otherwise 400 on `endSocPct`. This applies on create and after every `PATCH`.
+
+### 6.3 `GET /api/v1/charging-sessions/summary` [P5]
+
+**Window.** The window is `[from, to)` on `startedAt`. The rules match battery insights: 30 days by default, at most 366, and `from` ≥ `to` gives 400 on `to`.
+- Sessions without a `startedAt` (never started) are not in any window.
+- `vehicleId` is optional. When given, it must be one of the caller's live vehicles, otherwise 404.
+
+```json
+{
+  "vehicleId": null,
+  "from": "2026-11-09T10:00:00Z", "to": "2026-12-09T10:05:00Z",
+  "sessionsByStatus": { "PLANNED": 0, "IN_PROGRESS": 1, "COMPLETED": 3, "ABORTED": 0, "FAILED": 0 },
+  "completed": {
+    "sessions": 3,
+    "sessionsBySource": { "TELEMETRY": 1, "CPO_RECEIPT": 1, "ESTIMATED": 0, "MANUAL": 1 },
+    "energyDeliveredKwh": 35.000, "sessionsWithEnergy": 3, "energyProvenance": "USER_ENTERED",
+    "totalCostInr": 510.00, "sessionsWithCost": 2, "costProvenance": "MEASURED",
+    "averageCostPerKwhInr": 20.40, "sessionsWithEnergyAndCost": 2
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `sessionsByStatus` | every status, with 0 where there are none |
+| `completed.*` | totals over `COMPLETED` sessions only |
+| `energyDeliveredKwh`, `totalCostInr` | sums over the sessions that report the value; `sessionsWithEnergy` and `sessionsWithCost` say how many did. **A missing value is never treated as 0** |
+| `averageCostPerKwhInr` | `sum(cost) / sum(energy)` over sessions reporting **both**, 2 decimals; `null` when none do |
+| `energyProvenance`, `costProvenance` | the weakest among the contributing sessions, using `TELEMETRY` and `CPO_RECEIPT` → `MEASURED`, `MANUAL` → `USER_ENTERED`, `ESTIMATED` → `ESTIMATED`; `null` when no session reports the value |
+
+Without a token the response is 401.
+
+### 6.4 Offline behaviour
+
+- Sessions keep their Phase 4 offline-first rules: client ids, outbox, replay, and 409 on a stale version.
+- **The active-session 409 is permanent for that outbox entry.** The existing client maps a 409 that is not a sync conflict to `CONFLICT_IDEMPOTENCY`, giving `FAILED_PERMANENT`. So the app must prevent the case locally: do not start a second session for a vehicle while the local store has one `IN_PROGRESS`. If it still happens (two devices offline), show the failed item, and the `activeSessionId` from the problem body, so the user can end or delete one.
+- The summary is an online view. Cache the last one with "as of {to}" and refresh after the outbox drains.
+
+### 6.5 Decisions for Krishna (please confirm or change)
+
+1. **One session in progress per vehicle** returns 409 `active-session-conflict` rather than a 400.
+2. **`CPO_RECEIPT` counts as `MEASURED`**, because the operator meters and bills it.
+3. **The summary window is on `startedAt`**, so a never-started session is not counted.
+4. **The single-active rule is enforced in the service**, under the per-user lock, not by a partial unique index, so no migration is needed. A database-level guarantee would need a reviewed V9 migration and can be proposed if wanted.
