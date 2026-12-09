@@ -383,6 +383,40 @@ def battery():
     check("501 readings -> 400", api(token, "POST", "/api/v1/battery-records", {"records": too_many})[0] == 400)
 
 
+def insights():
+    """M2: read-only battery insights over the readings uploaded by the battery block."""
+    token, bob_token, vid = need("token", "bob_token", "vid")
+    status, body, _ = api(token, "GET", f"/api/v1/battery-insights?vehicleId={vid}")
+    ok = status == 200
+    check("insights: manual readings only -> latest USER_ENTERED, SoH null, efficiency unavailable",
+          ok and body["latestReading"]["provenance"] == "USER_ENTERED" and body["stateOfHealth"] is None
+          and body["window"]["readingsBySource"]["MANUAL"] == 3 and body["window"]["efficiency"]["whPerKm"] is None
+          and body["window"]["efficiency"]["unavailableReason"] == "NO_ENERGY_AND_DISTANCE_READINGS"
+          and body["spec"]["provenance"] == "CATALOGUE", str(status))
+    now = datetime.now(timezone.utc)
+    obd = [{"vehicleId": vid, "recordedAt": iso(now - timedelta(minutes=8)), "dataSource": "TELEMETRY_OBD", "socPct": 58,
+            "distanceDeltaKm": 12, "energyConsumedKwh": 1.8, "sohPct": 96.4},
+           {"vehicleId": vid, "recordedAt": iso(now - timedelta(minutes=4)), "dataSource": "TELEMETRY_OBD", "socPct": 55,
+            "distanceDeltaKm": 8, "energyConsumedKwh": 1.2}]
+    check("insights: telemetry readings uploaded", api(token, "POST", "/api/v1/battery-records", {"records": obd})[0] == 201)
+    status, body, _ = api(token, "GET", f"/api/v1/battery-insights?vehicleId={vid}")
+    eff = body["window"]["efficiency"] if status == 200 else {}
+    check("insights: 3.0 kWh / 20 km -> 150.0 Wh/km MEASURED, SoH 96.4 MEASURED",
+          status == 200 and eff.get("whPerKm") == 150.0 and eff.get("provenance") == "MEASURED"
+          and eff.get("contributingReadings") == 2 and body["stateOfHealth"]["sohPct"] == 96.4
+          and body["stateOfHealth"]["provenance"] == "MEASURED", f"{status} {eff.get('whPerKm')} {eff.get('provenance')}")
+    zone = api(token, "GET", "/api/v1/me")[1]["timezone"]
+    status, hist, _ = api(token, "GET", f"/api/v1/battery-insights/history?vehicleId={vid}&bucket=DAY")
+    check("insights history: DAY buckets in the profile time zone, all 5 readings counted",
+          status == 200 and hist["timezone"] == zone and sum(b["readingCount"] for b in hist["buckets"]) == 5,
+          f"{status} {hist.get('timezone') if isinstance(hist, dict) else None}")
+    status, body, _ = api(token, "GET", f"/api/v1/battery-insights?vehicleId={vid}&from={iso(now)}&to={iso(now - timedelta(days=1))}")
+    check("insights: from after to -> 400 on to", status == 400 and field_of(body) == "to", f"{status} {field_of(body)}")
+    statuses = [api(bob_token, "GET", f"/api/v1/battery-insights{p}?vehicleId={vid}")[0] for p in ("", "/history")]
+    check("cross-user insights and history of another user's vehicle -> 404", statuses == [404, 404], str(statuses))
+    check("insights without a token -> 401", api(None, "GET", f"/api/v1/battery-insights?vehicleId={vid}")[0] == 401)
+
+
 def cross_user():
     """Ravi against Asha's data. Each resource is tested on its own; an untestable one is a FAIL, not a skip."""
     token, bob_token, vid = need("token", "bob_token", "vid")
@@ -457,6 +491,8 @@ def vehicle_delete():
     deleted = api(token, "DELETE", f"/api/v1/vehicles/{vid}?expectedSyncVersion={version}")[0]
     after = api(token, "GET", f"/api/v1/vehicles/{vid}")[0]
     check("delete vehicle -> 204, then 404", deleted == 204 and after == 404, f"{deleted} then {after}")
+    status = api(token, "GET", f"/api/v1/battery-insights?vehicleId={vid}")[0]
+    check("insights of a deleted vehicle -> 404", status == 404, str(status))
     status, feed, _ = api(token, "GET", "/api/v1/sync/changes?cursor=0&limit=500")
     tomb = [c for c in feed["changes"] if c["entityId"] == vid and c["operation"] == "DELETE"]
     check("vehicle delete appears as a DELETE tombstone in the feed", len(tomb) == 1 and tomb[0]["vehicle"] is None, str(len(tomb)))
@@ -490,6 +526,7 @@ def logout():
 def main():
     for name, fn in [("identity", identity), ("api-auth", api_auth), ("profile", profile), ("vehicles", vehicles),
                      ("stations", stations), ("journeys", journeys), ("sessions", sessions), ("battery", battery),
+                     ("insights", insights),
                      ("cross-user", cross_user), ("sync-feed", sync_feed), ("vehicle-delete", vehicle_delete),
                      ("logout", logout)]:
         block(name, fn)

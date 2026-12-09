@@ -19,6 +19,10 @@ public interface BatteryConsumptionRecordRepository extends Repository<BatteryCo
     /** Latest known state of charge for an owned vehicle. */
     Optional<BatteryConsumptionRecord> findFirstByUserIdAndVehicleIdOrderByRecordedAtDesc(UUID userId, UUID vehicleId);
 
+    /** Latest reading that carries a state-of-health value; state of health is never estimated by the server. */
+    Optional<BatteryConsumptionRecord> findFirstByUserIdAndVehicleIdAndSohPctIsNotNullOrderByRecordedAtDesc(
+            UUID userId, UUID vehicleId);
+
     List<BatteryConsumptionRecord> findAllByUserIdAndVehicleIdAndRecordedAtBetweenOrderByRecordedAtAsc(
             UUID userId, UUID vehicleId, Instant fromInclusive, Instant toInclusive);
 
