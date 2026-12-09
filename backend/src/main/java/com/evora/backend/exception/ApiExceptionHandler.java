@@ -67,6 +67,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return body;
     }
 
+    @ExceptionHandler(ActiveChargingSessionException.class)
+    ProblemDetail activeSession(ActiveChargingSessionException ex) {
+        ProblemDetail body = problem(HttpStatus.CONFLICT, "Charging session already in progress", ex.getMessage());
+        body.setType(URI.create("https://evora.app/problems/active-session-conflict"));
+        body.setProperty("activeSessionId", ex.getActiveSessionId());
+        return body;
+    }
+
     @ExceptionHandler(SyncVersionConflictException.class)
     ProblemDetail syncConflict(SyncVersionConflictException ex) {
         ProblemDetail body = problem(HttpStatus.CONFLICT, "Sync version conflict", ex.getMessage());

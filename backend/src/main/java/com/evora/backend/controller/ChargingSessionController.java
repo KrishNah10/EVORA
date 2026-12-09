@@ -2,15 +2,19 @@ package com.evora.backend.controller;
 
 import com.evora.backend.config.DatabaseBacked;
 import com.evora.backend.dto.session.ChargingSessionResponse;
+import com.evora.backend.dto.session.ChargingSessionSummaryResponse;
 import com.evora.backend.dto.session.CreateChargingSessionRequest;
 import com.evora.backend.dto.session.UpdateChargingSessionRequest;
 import com.evora.backend.security.AuthenticatedUser;
 import com.evora.backend.service.ChargingSessionService;
+import com.evora.backend.service.ChargingSessionSummaryService;
 import com.evora.backend.service.IdempotentResult;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -31,8 +35,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class ChargingSessionController {
 
     private final ChargingSessionService sessions;
+    private final ChargingSessionSummaryService summaries;
 
-    public ChargingSessionController(ChargingSessionService sessions) {
+    public ChargingSessionController(ChargingSessionService sessions, ChargingSessionSummaryService summaries) {
+        this.summaries = summaries;
         this.sessions = sessions;
     }
 
@@ -40,6 +46,14 @@ public class ChargingSessionController {
     public List<ChargingSessionResponse> list(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) UUID journeyId) {
         return sessions.list(AuthenticatedUser.from(jwt), journeyId);
+    }
+
+    @GetMapping("/summary")
+    public ChargingSessionSummaryResponse summary(@AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) UUID vehicleId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to) {
+        return summaries.summary(AuthenticatedUser.from(jwt), vehicleId, from, to);
     }
 
     @GetMapping("/{sessionId}")

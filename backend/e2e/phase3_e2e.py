@@ -364,6 +364,31 @@ def sessions():
     check("deleted session no longer listed", status == 200 and [s["id"] for s in listed] == [sid], str(len(listed)))
 
 
+def session_rules():
+    """M5: one session in progress per vehicle, SoC never drops while charging, summary totals."""
+    token, bob_token, vid = need("token", "bob_token", "vid")
+    status, active, _ = api(token, "POST", "/api/v1/charging-sessions", {
+        "vehicleId": vid, "dataSource": "TELEMETRY", "sessionStatus": "IN_PROGRESS", "startSocPct": 30})
+    check("M5: start a session", status == 201, str(status))
+    status, body, _ = api(token, "POST", "/api/v1/charging-sessions", {"vehicleId": vid, "dataSource": "MANUAL", "sessionStatus": "IN_PROGRESS"})
+    check("M5: second session in progress on the same vehicle -> 409 active-session-conflict naming the first",
+          status == 409 and isinstance(body, dict) and body.get("type", "").endswith("/active-session-conflict")
+          and body.get("activeSessionId") == active["id"], f"{status} {body.get('type') if isinstance(body, dict) else body}")
+    status, body, _ = api(token, "PATCH", f"/api/v1/charging-sessions/{active['id']}", {"expectedSyncVersion": 1, "endSocPct": 20})
+    check("M5: end SoC below start SoC -> 400 on endSocPct", status == 400 and field_of(body) == "endSocPct", f"{status} {field_of(body)}")
+    status, done, _ = api(token, "PATCH", f"/api/v1/charging-sessions/{active['id']}", {
+        "expectedSyncVersion": 1, "sessionStatus": "COMPLETED", "endSocPct": 75, "energyDeliveredKwh": 18.5, "totalCostInr": 370})
+    check("M5: complete the session", status == 200 and done["sessionStatus"] == "COMPLETED", str(status))
+    status, summ, _ = api(token, "GET", f"/api/v1/charging-sessions/summary?vehicleId={vid}")
+    c = summ.get("completed", {}) if isinstance(summ, dict) else {}
+    check("M5: summary counts completed sessions with energy, cost, average and provenance",
+          status == 200 and c.get("sessions", 0) >= 2 and c.get("sessionsWithEnergyAndCost", 0) >= 1
+          and c.get("averageCostPerKwhInr") is not None and c.get("costProvenance") in ("MEASURED", "USER_ENTERED", "ESTIMATED"),
+          f"{status} {c.get('sessions')} {c.get('averageCostPerKwhInr')}")
+    status = api(bob_token, "GET", f"/api/v1/charging-sessions/summary?vehicleId={vid}")[0]
+    check("M5: another user's vehicle in the summary filter -> 404", status == 404, str(status))
+
+
 def battery():
     token, vid, jid = need("token", "vid", "jid")
     now = datetime.now(timezone.utc)
@@ -557,7 +582,8 @@ def logout():
 
 def main():
     for name, fn in [("identity", identity), ("api-auth", api_auth), ("profile", profile), ("vehicles", vehicles),
-                     ("stations", stations), ("journeys", journeys), ("sessions", sessions), ("battery", battery),
+                     ("stations", stations), ("journeys", journeys), ("sessions", sessions),
+                     ("session-rules", session_rules), ("battery", battery),
                      ("insights", insights), ("estimates", estimates),
                      ("cross-user", cross_user), ("sync-feed", sync_feed), ("vehicle-delete", vehicle_delete),
                      ("logout", logout)]:

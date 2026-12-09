@@ -13,6 +13,7 @@ import com.evora.backend.dto.session.CreateChargingSessionRequest;
 import com.evora.backend.dto.session.UpdateChargingSessionRequest;
 import com.evora.backend.entity.ChargingSession;
 import com.evora.backend.entity.enums.ChargingSessionStatus;
+import com.evora.backend.exception.ActiveChargingSessionException;
 import com.evora.backend.exception.InvalidRequestException;
 import com.evora.backend.exception.ResourceNotFoundException;
 import com.evora.backend.repository.ChargingConnectorRepository;
@@ -22,6 +23,7 @@ import com.evora.backend.repository.JourneyRepository;
 import com.evora.backend.repository.UserSyncStateRepository;
 import com.evora.backend.repository.VehicleRepository;
 import com.evora.backend.security.AuthenticatedUser;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
@@ -131,6 +133,8 @@ public class ChargingSessionService {
             session.setStartedAt(now());
         }
         checkTimeOrder(session);
+        checkSocOrder(session);
+        checkSingleActive(user, session);
         session.setClientUpdatedAt(request.clientUpdatedAt());
         session.setCreatePayloadHash(payloadHash);
         return IdempotentResult.created(ChargingSessionResponse.from(sessions.saveAndFlush(session)));
@@ -185,6 +189,8 @@ public class ChargingSessionService {
             transition(session, request.sessionStatus());
         }
         checkTimeOrder(session);
+        checkSocOrder(session);
+        checkSingleActive(user, session);
         if (request.clientUpdatedAt() != null) {
             session.setClientUpdatedAt(request.clientUpdatedAt());
         }
@@ -246,6 +252,32 @@ public class ChargingSessionService {
         if (started != null && ended != null && ended.isBefore(started)) {
             throw new InvalidRequestException("endedAt", "must not be before startedAt");
         }
+    }
+
+    /** Charging does not lower the state of charge. */
+    private static void checkSocOrder(ChargingSession session) {
+        BigDecimal start = session.getStartSocPct();
+        BigDecimal end = session.getEndSocPct();
+        if (start != null && end != null && end.compareTo(start) < 0) {
+            throw new InvalidRequestException("endSocPct", "must not be below startSocPct");
+        }
+    }
+
+    /**
+     * At most one session per vehicle may be {@code IN_PROGRESS}. Every session write holds the caller's sync lock,
+     * so two concurrent requests cannot both pass this check.
+     */
+    private void checkSingleActive(AuthenticatedUser user, ChargingSession session) {
+        if (session.getSessionStatus() != ChargingSessionStatus.IN_PROGRESS) {
+            return;
+        }
+        sessions.findAllByUserIdAndVehicleIdAndSessionStatusAndDeletedAtIsNull(
+                        user.id(), session.getVehicleId(), ChargingSessionStatus.IN_PROGRESS).stream()
+                .filter(other -> !other.getId().equals(session.getId()))
+                .findFirst()
+                .ifPresent(other -> {
+                    throw new ActiveChargingSessionException(other.getId());
+                });
     }
 
     private ChargingSession owned(AuthenticatedUser user, UUID sessionId) {

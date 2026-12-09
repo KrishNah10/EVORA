@@ -1,5 +1,6 @@
 package com.evora.backend.dto.insight;
 
+import com.evora.backend.entity.enums.ChargingDataSource;
 import com.evora.backend.entity.enums.SocSource;
 import java.util.Collection;
 
@@ -21,6 +22,15 @@ public enum DataProvenance {
     public static DataProvenance of(SocSource source) {
         return switch (source) {
             case TELEMETRY_OBD, TELEMETRY_OEM -> MEASURED;
+            case MANUAL -> USER_ENTERED;
+            case ESTIMATED -> ESTIMATED;
+        };
+    }
+
+    /** Charging data: metered by the vehicle or billed by the charge point operator counts as measured. */
+    public static DataProvenance of(ChargingDataSource source) {
+        return switch (source) {
+            case TELEMETRY, CPO_RECEIPT -> MEASURED;
             case MANUAL -> USER_ENTERED;
             case ESTIMATED -> ESTIMATED;
         };
