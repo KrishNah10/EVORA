@@ -1,7 +1,9 @@
 package com.evora.backend.security;
 
 /**
- * Canonical definition of the four anonymous, token-ignoring public catalogue GET routes.
+ * Canonical definition of the anonymous, token-ignoring public catalogue GET routes.
+ * The four patterns also cover {@code /api/v1/stations/nearby}, which is a single child segment of
+ * {@code /api/v1/stations} and is intentionally public (Phase 5 M4).
  * Shared across {@link com.evora.backend.config.SecurityConfig},
  * {@link com.evora.backend.config.PublicCatalogRateLimitFilter}, and {@link DeletedAccountGuard}
  * so route boundaries cannot drift.

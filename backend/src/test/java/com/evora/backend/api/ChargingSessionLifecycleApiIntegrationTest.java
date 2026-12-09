@@ -1,5 +1,6 @@
 package com.evora.backend.api;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -14,7 +15,13 @@ import com.evora.backend.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,6 +86,35 @@ class ChargingSessionLifecycleApiIntegrationTest extends AbstractApiIntegrationT
                 .andExpect(status().isOk());
         mvc.perform(patchJson(SESSIONS + "/" + planned, "{\"expectedSyncVersion\": 1, \"sessionStatus\": \"IN_PROGRESS\"}"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void concurrentStartsOnOneVehicleLeaveExactlyOneSessionInProgress() throws Exception {
+        int racers = 4;
+        var ready = new CountDownLatch(racers);
+        var go = new CountDownLatch(1);
+        List<Integer> statuses;
+        try (var pool = Executors.newFixedThreadPool(racers)) {
+            List<Future<Integer>> results = new ArrayList<>();
+            for (int i = 0; i < racers; i++) {
+                results.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await(5, TimeUnit.SECONDS);
+                    return create(ownerToken, body(vehicleId, "TELEMETRY", ", \"sessionStatus\": \"IN_PROGRESS\""))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            statuses = new ArrayList<>();
+            for (Future<Integer> result : results) {
+                statuses.add(result.get(10, TimeUnit.SECONDS));
+            }
+        }
+        assertThat(statuses).containsExactlyInAnyOrder(201, 409, 409, 409);
+        assertThat(DATABASE.jdbc().queryForObject(
+                "SELECT count(*) FROM evora.charging_sessions WHERE vehicle_id = ?::uuid AND session_status = 'IN_PROGRESS'",
+                Long.class, vehicleId)).isEqualTo(1L);
     }
 
     @Test

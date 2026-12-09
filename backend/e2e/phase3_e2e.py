@@ -14,6 +14,7 @@ import hashlib
 import html
 import http.cookiejar
 import json
+import os
 import re
 import secrets
 import sys
@@ -474,6 +475,22 @@ def estimates():
           status == 400 and field_of(body) == "vehicleId", f"{status} {field_of(body)}")
 
 
+def openapi():
+    """M7: every Phase 5 endpoint is in the served OpenAPI document; optionally export it for the frontend types."""
+    (token,) = need("token")
+    status, doc, _ = api(token, "GET", "/v3/api-docs")
+    paths = set(doc.get("paths", {})) if status == 200 and isinstance(doc, dict) else set()
+    wanted = {"/api/v1/battery-insights", "/api/v1/battery-insights/history", "/api/v1/journey-estimates",
+              "/api/v1/stations/nearby", "/api/v1/charging-sessions/summary"}
+    check("OpenAPI document (authenticated, dev profile) lists every Phase 5 endpoint",
+          wanted <= paths, f"{status} missing={sorted(wanted - paths)}")
+    out = os.environ.get("EVORA_OPENAPI_OUT")
+    if out and status == 200:
+        with open(out, "w", encoding="utf-8", newline=chr(10)) as handle:
+            json.dump(doc, handle, indent=2, sort_keys=True)
+            handle.write(chr(10))
+
+
 def cross_user():
     """Ravi against Asha's data. Each resource is tested on its own; an untestable one is a FAIL, not a skip."""
     token, bob_token, vid = need("token", "bob_token", "vid")
@@ -584,7 +601,7 @@ def main():
     for name, fn in [("identity", identity), ("api-auth", api_auth), ("profile", profile), ("vehicles", vehicles),
                      ("stations", stations), ("journeys", journeys), ("sessions", sessions),
                      ("session-rules", session_rules), ("battery", battery),
-                     ("insights", insights), ("estimates", estimates),
+                     ("insights", insights), ("estimates", estimates), ("openapi", openapi),
                      ("cross-user", cross_user), ("sync-feed", sync_feed), ("vehicle-delete", vehicle_delete),
                      ("logout", logout)]:
         block(name, fn)
