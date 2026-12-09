@@ -212,6 +212,7 @@ def identity():
     check("login with the right password issues tokens", good is not None, detail)
     if good:
         CTX["good"], CTX["token"] = good, good["access_token"]
+        CTX["alice"], CTX["alice_pw"] = alice, alice_pw  # in memory only, never printed
     bob_tokens, detail = register(bob, bob_pw)
     check("second user registers", bob_tokens is not None, detail)
     if bob_tokens:
@@ -469,6 +470,19 @@ def logout():
     check("logout (end session with the refresh token) -> 204", status == 204, str(status))
     status, _, body = call(browser(), REALM + "/token", {"grant_type": "refresh_token", "client_id": "evora-mobile", "refresh_token": good["refresh_token"]})
     check("refresh token is unusable after logout", status == 400 and "invalid_grant" in body, str(status))
+    # F5-02: the app ends the Keycloak session with an RP-initiated logout whose id_token_hint travels in a
+    # form-encoded POST body (never in the URL). Prove Keycloak accepts that form and really ends the session.
+    alice, alice_pw = need("alice", "alice_pw")
+    fresh, detail = login(alice, alice_pw)
+    check("fresh login for the RP-initiated logout check", fresh is not None, detail)
+    if fresh:
+        status, headers, _ = call(browser(), REALM + "/logout", {"id_token_hint": fresh["id_token"], "client_id": "evora-mobile",
+                                                               "post_logout_redirect_uri": REDIRECT})
+        location = headers.get("Location", "")
+        check("RP-initiated logout as a form POST (id_token_hint in the body) -> redirect to the app",
+              status == 302 and location.startswith(REDIRECT) and "id_token_hint" not in location, f"{status} -> {location.split('?')[0]}")
+        status, _, body = call(browser(), REALM + "/token", {"grant_type": "refresh_token", "client_id": "evora-mobile", "refresh_token": fresh["refresh_token"]})
+        check("...and the session is ended: that login's refresh token is rejected", status == 400 and "invalid_grant" in body, str(status))
     status = api(token, "GET", "/api/v1/me")[0]
     check("OBSERVATION: an access token issued before logout is still accepted until it expires (<= 300 s; stateless API)", status == 200, str(status))
 
