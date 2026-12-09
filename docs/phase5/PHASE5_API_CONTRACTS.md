@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Karteya (backend). Reviewer and approver: Krishna |
 | Baseline | `main` @ `216aada` (code), Flyway V8 |
-| Status | **M1 Vehicle Management: published for review.** M2–M6: not started |
+| Status | **M1 Vehicle Management, M2 Battery Health and Energy Insights: published for review.** M3–M6: not started |
 
 This is the single authoritative Phase 5 API contract. It builds on, and does not repeat, the Phase 4 rules in [PHASE_4_ARCHITECTURE_CONTRACT.md](../PHASE_4_ARCHITECTURE_CONTRACT.md):
 - authentication boundaries (§2);
@@ -271,15 +271,161 @@ await api.patch<VehicleResponse>(`/api/v1/vehicles/${id}`, { expectedSyncVersion
 
 ---
 
-## 2. Modules 2–6: current endpoint inventory (contracts follow in M2–M6)
+## 2. Modules 2–6: current endpoint inventory (M2 contract in §3; M3–M6 follow)
 
 These endpoints already exist and are covered by backend tests. Their Phase 5 contracts, with any additions, will be published at the start of each milestone.
 
 | Module | Existing endpoints | Phase 5 additions expected (to be specified) |
 |---|---|---|
-| M2 Battery health and energy | `POST /api/v1/battery-records` (batch ≤ 500), `GET /api/v1/battery-records`, `GET /api/v1/battery-records/latest`, `GET /api/v1/battery-records/{recordId}` | insight summaries and history (efficiency Wh/km, trends) with measured, user-entered and estimated labelling |
+| M2 Battery health and energy | `POST /api/v1/battery-records` (batch ≤ 500), `GET /api/v1/battery-records`, `GET /api/v1/battery-records/latest`, `GET /api/v1/battery-records/{recordId}` | **published in §3:** `GET /api/v1/battery-insights`, `GET /api/v1/battery-insights/history` |
 | M3 Journey planning | `GET`, `POST /api/v1/journeys`; `GET`, `PATCH`, `DELETE /api/v1/journeys/{journeyId}`; routes: `GET`, `POST /api/v1/journeys/{journeyId}/routes`, `GET …/routes/{routeId}`, `POST …/routes/{routeId}/select` | energy-estimate labelling; no paid routing provider |
 | M4 Charging station discovery | public `GET /api/v1/stations?minLat&maxLat&minLon&maxLon[&connectorType][&minPowerKw][&limit]` (bounding box; connector and power filters already exist), `GET /api/v1/stations/{stationId}` | static data versus live availability labelling; any further filters agreed with Krishna |
 | M5 Charging sessions | `GET`, `POST /api/v1/charging-sessions`; `GET`, `PATCH`, `DELETE /api/v1/charging-sessions/{sessionId}` | lifecycle (start → complete) contract; duplicate-submission rules |
 | M6 Notifications and reminders | none | preferences and reminders resources. **New tables, so a migration proposal goes to Krishna for review first** |
 | Shared | `GET`, `PATCH`, `DELETE /api/v1/me`; `GET /api/v1/sync/changes`; `GET /api/v1/health` | — |
+
+---
+
+## 3. Module 2: Battery Health and Energy Insights (M2)
+
+**Status:** implemented on `feature/phase5-backend`. Contract published 2026-12-09.
+
+**No migration.** Insights are calculated on each request from the existing `battery_consumption_records` table (V5) and the catalogue spec. Nothing is stored, so there is nothing to sync and no outbox operation.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/v1/battery-records` | upload readings (unchanged from Phase 4; batch ≤ 500, idempotent per reading id) |
+| `GET` | `/api/v1/battery-records?vehicleId&from&to&limit` | raw readings (unchanged) |
+| `GET` | `/api/v1/battery-records/latest?vehicleId` | last reading (unchanged) |
+| `GET` | `/api/v1/battery-insights?vehicleId[&from][&to]` | **[P5]** summary for one vehicle |
+| `GET` | `/api/v1/battery-insights/history?vehicleId[&from][&to][&bucket=DAY\|WEEK\|MONTH]` | **[P5]** the same aggregates per calendar bucket |
+
+### 3.1 Honesty rules
+
+These rules are the main point of the module. The app must keep them visible in the UI.
+
+1. **Every figure carries a `provenance`:**
+
+   | `provenance` | Meaning | Comes from |
+   |---|---|---|
+   | `MEASURED` | reported by the vehicle | readings with `dataSource` `TELEMETRY_OBD` or `TELEMETRY_OEM` |
+   | `USER_ENTERED` | typed in by the driver | `dataSource` `MANUAL` |
+   | `ESTIMATED` | calculated by the app, not observed | `dataSource` `ESTIMATED` |
+   | `CATALOGUE` | a published specification value, not data about this vehicle | the battery spec |
+
+2. **The weakest contributor wins.** A figure built from several readings takes the weakest provenance among them, in the order `ESTIMATED` < `USER_ENTERED` < `MEASURED`. For example, one estimated reading makes the whole efficiency figure `ESTIMATED`.
+3. **State of health is never estimated.** `stateOfHealth` is the most recent reading that carries `sohPct`. If no reading does, it is `null`. The server does not derive SoH from capacity, age or mileage.
+4. **No guessing.** Efficiency is `null` with an `unavailableReason` when the readings cannot support it. It is never back-filled from the catalogue figure.
+5. **Catalogue figures stay labelled.** `spec.catalogueEfficiencyWhPerKm` is the manufacturer or catalogue figure. It is shown for comparison only and is never presented as the vehicle's own efficiency.
+
+### 3.2 Time window
+
+- The window is half-open, `[from, to)`, with ISO-8601 instants such as `2026-12-01T00:00:00Z`.
+- **Defaults:** `to` = now + 5 minutes (clock-skew allowance, the same as battery-records); `from` = `to` − 30 days.
+- **Maximum length:** 366 days.
+- **Errors:**
+  - `from` ≥ `to` → 400 on field `to`;
+  - window longer than 366 days → 400 on field `from`.
+
+### 3.3 `GET /api/v1/battery-insights?vehicleId=…`
+
+```json
+{
+  "vehicleId": "3f1c…",
+  "from": "2026-11-09T10:00:00Z",
+  "to": "2026-12-09T10:05:00Z",
+  "spec": {
+    "batterySpecId": "9a2e…",
+    "usableCapacityKwh": 40.5,
+    "catalogueEfficiencyWhPerKm": 140.0,
+    "provenance": "CATALOGUE"
+  },
+  "latestReading": {
+    "recordId": "c71d…", "recordedAt": "2026-12-09T09:12:00Z",
+    "socPct": 70.0, "dataSource": "MANUAL", "provenance": "USER_ENTERED"
+  },
+  "stateOfHealth": {
+    "recordId": "b10a…", "recordedAt": "2026-12-08T18:30:00Z",
+    "sohPct": 96.2, "dataSource": "TELEMETRY_OBD", "provenance": "MEASURED"
+  },
+  "window": {
+    "readingCount": 3,
+    "readingsBySource": { "TELEMETRY_OBD": 1, "TELEMETRY_OEM": 1, "ESTIMATED": 0, "MANUAL": 1 },
+    "minSocPct": 70.0, "maxSocPct": 90.0, "avgSocPct": 80.00,
+    "efficiency": {
+      "whPerKm": 150.0,
+      "provenance": "MEASURED",
+      "contributingReadings": 2,
+      "distanceKm": 20.000,
+      "energyKwh": 3.000,
+      "vsCataloguePct": 7.1,
+      "basis": "sum(energyConsumedKwh) x 1000 / sum(distanceDeltaKm) over readings that carry both values",
+      "unavailableReason": null
+    }
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `spec` | the vehicle's battery spec. `usableCapacityKwh` and `catalogueEfficiencyWhPerKm` may be `null` where the catalogue has no figure |
+| `latestReading` | the latest reading **at any time**, not limited to the window. `null` when the vehicle has no readings |
+| `stateOfHealth` | the latest reading with `sohPct`, at any time. `null` when there is none |
+| `window.readingCount`, `readingsBySource` | readings in the window; every source is present, with 0 where there are none |
+| `window.min/max/avgSocPct` | over the window's readings. `null` when there are none. `avgSocPct` is rounded to 2 decimals |
+| `efficiency.whPerKm` | `sum(energyConsumedKwh) × 1000 / sum(distanceDeltaKm)` over the window's readings that carry **both** values, rounded to 1 decimal |
+| `efficiency.vsCataloguePct` | `(whPerKm − catalogue) / catalogue × 100`, 1 decimal. Positive means the vehicle uses more energy per km than the catalogue figure. `null` when either value is missing |
+| `efficiency.unavailableReason` | `NO_ENERGY_AND_DISTANCE_READINGS` (no reading in the window has both values) or `DISTANCE_BELOW_MINIMUM` (they add up to less than 1 km). When it is set, `whPerKm`, `provenance` and `vsCataloguePct` are `null`, while `contributingReadings`, `distanceKm` and `energyKwh` still show what was found |
+
+### 3.4 `GET /api/v1/battery-insights/history?vehicleId=…&bucket=DAY`
+
+```json
+{
+  "vehicleId": "3f1c…",
+  "from": "2026-03-01T00:00:00Z",
+  "to": "2026-04-01T00:00:00Z",
+  "bucket": "DAY",
+  "timezone": "Asia/Kolkata",
+  "buckets": [
+    {
+      "bucketStart": "2026-03-11",
+      "readingCount": 2,
+      "minSocPct": 70.0, "maxSocPct": 80.0, "avgSocPct": 75.00,
+      "efficiency": { "whPerKm": 150.0, "provenance": "MEASURED", "contributingReadings": 1, "…": "…" },
+      "latestSohPct": 96.5
+    }
+  ]
+}
+```
+
+- **Bucket size:** `bucket` defaults to `DAY`. Any value other than `DAY`, `WEEK` or `MONTH` → 400.
+- **Time zone:** buckets are calendar periods in the caller's **profile time zone** (`GET /api/v1/me` → `timezone`; default `Asia/Kolkata`), which the response echoes. For example, 20:00 UTC on 10 March falls in the 11 March bucket in Asia/Kolkata and in the 10 March bucket in America/New_York.
+- **Bucket start:** `bucketStart` is the bucket's first local date. Weeks start on Monday (ISO).
+- **Empty buckets:** buckets without readings are **omitted**. The client fills the gaps when it draws a continuous chart.
+- **`latestSohPct`:** the last SoH value recorded in the bucket, or `null`. Each bucket's `efficiency` follows the rules in §3.3.
+
+### 3.5 Errors, ownership and security
+
+| Case | Response |
+|---|---|
+| no or invalid token | 401 with `WWW-Authenticate: Bearer` |
+| `vehicleId` missing or not a UUID | 400 |
+| vehicle belongs to someone else, does not exist, or is soft-deleted | 404 (the same response, so a vehicle's existence is not disclosed) |
+| invalid window or bucket | 400, see §3.2 and §3.4 |
+| deleted account | 403 "Account deleted" (global rule) |
+
+Archived vehicles still have insights: archiving hides a vehicle from the active list but keeps its history.
+
+### 3.6 Offline behaviour
+
+The insights are a read-only, online view.
+- The server only sees readings that have synced: readings still in the outbox (`BATTERY_RECORDS_CREATE`) are not counted.
+- The app should cache the last response, show it offline with its `to` time ("as of …"), and refresh after the outbox drains.
+- The app may also compute a provisional local figure from `local_battery_records`, but must label it as provisional and use the same formulas and provenance rules.
+
+### 3.7 Decisions for Krishna (please confirm or change)
+
+1. **Minimum distance for efficiency: 1 km.** Below it, rounding in the readings dominates.
+2. **Default window: 30 days.** Maximum: 366 days.
+3. **Empty history buckets are omitted** rather than returned as zero rows.
+4. **No server-side SoH estimation.** If an estimated SoH is ever wanted, it needs its own clearly labelled field and model, and is out of Phase 5 scope.

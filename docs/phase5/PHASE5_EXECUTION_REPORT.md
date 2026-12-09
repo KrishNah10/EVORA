@@ -15,8 +15,8 @@ Labels: **COMPLETED** · **IN PROGRESS** · **BLOCKED** · **AWAITING REVIEW** �
 |---|---|---|
 | M0 Baseline and follow-up tracking | **COMPLETED** | §1–§3 below; [follow-up tracker](PHASE5_FOLLOWUP_TRACKER.md) |
 | M1 Vehicle Management | **AWAITING REVIEW**: backend done; frontend with Krishna | contract and frontend guide published; backend additions and tests green; no migration needed |
-| M2 Battery health and energy insights | NOT STARTED | next |
-| M3 Journey planning | NOT STARTED | |
+| M2 Battery health and energy insights | **AWAITING REVIEW**: backend done; frontend with Krishna | read-only insights and history endpoints with provenance labels; no migration; tests and live E2E green |
+| M3 Journey planning | NOT STARTED | next |
 | M4 Charging station discovery | NOT STARTED | |
 | M5 Charging session management | NOT STARTED | |
 | M6 Notifications and reminders | NOT STARTED | needs a migration proposal (new tables) |
@@ -104,6 +104,23 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | Frontend work | **with Krishna**: detail, edit, archive/restore, delete confirmation, archived section, validation mapping |
 | Android verification | **NOT STARTED** for M1 additions; Krishna, after the frontend work |
 
+### M2: Battery Health and Energy Insights
+
+**Status: AWAITING REVIEW.** Backend COMPLETED; frontend with Krishna.
+
+| Item | Result |
+|---|---|
+| Existing implementation inspected | battery readings: batch upload, window list, latest, get. Each reading carries `dataSource` (`TELEMETRY_OBD`, `TELEMETRY_OEM`, `MANUAL`, `ESTIMATED`). The catalogue spec has `usableCapacityKwh` and `baselineEfficiencyWhPerKm`. No insight or summary endpoint existed |
+| Added | `GET /api/v1/battery-insights` (summary) and `GET /api/v1/battery-insights/history` (DAY/WEEK/MONTH buckets in the profile time zone). Every figure carries a provenance (`MEASURED`, `USER_ENTERED`, `ESTIMATED`, `CATALOGUE`), and the weakest contributor wins. SoH is reported only from readings that carry it. Efficiency is withheld with a reason when there is no data or less than 1 km |
+| Implementation | aggregates run in PostgreSQL (`BatteryInsightQueries`, `NamedParameterJdbcTemplate` from the existing JPA starter), so a year of readings is never loaded into memory. The window is `[from, to)`, 30 days by default, 366 days at most |
+| Migration | **None.** Read-only over the V5 table; the existing index `(vehicle_id, recorded_at DESC)` serves the window |
+| Dependencies | none added (`pom.xml` unchanged) |
+| Contract | [PHASE5_API_CONTRACTS.md §3](PHASE5_API_CONTRACTS.md), with 4 decisions for Krishna in §3.7 |
+| Frontend specification | [PHASE5_FRONTEND_INTEGRATION_GUIDE.md](PHASE5_FRONTEND_INTEGRATION_GUIDE.md) M2 |
+| Backend tests | `BatteryInsightApiIntegrationTest` **10/10** (log `30_`). **Full regression: 186 tests, 0 failures, 0 errors, 0 skipped**, BUILD SUCCESS (log `31_`) |
+| Live E2E | **89/89 PASS** (log `32_`), including 8 new insight checks: provenance, 150.0 Wh/km MEASURED, SoH, history time zone, 400 validation, cross-user 404, no token 401, deleted vehicle 404. Deletion client 20/20; 0 API ERROR lines; 0 Bearer/password log lines |
+| Frontend work | **with Krishna**: insights screen, provenance badges, history chart, offline cache |
+
 ### Follow-ups progressed during M1
 
 | ID | Progress |
@@ -122,5 +139,7 @@ Vehicle, battery record, journey/route, station and charging-session APIs, with 
 | `3353211` | `feature/phase5-backend` | F5-02 Keycloak POST-logout check in the harness |
 | `fe7e494` | `fix/f5-02-logout-token-in-url` | F5-02 frontend fix and Jest regression test |
 | (this doc set) | `feature/phase5-backend` | Phase 5 contracts, guide, tracker, matrix, report |
+| (M2 code) | `feature/phase5-backend` | M2 battery insights endpoints, tests and E2E checks |
+| (M2 docs) | `feature/phase5-backend` | M2 contract, frontend guide, matrix, report |
 
-**Next:** M2 Battery Health and Energy Insights. Publish the contract first, then implement in the backend.
+**Next:** M3 Journey Planning.

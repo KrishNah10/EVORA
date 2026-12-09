@@ -90,6 +90,65 @@ Backend acceptance evidence for M1 is in the [acceptance matrix](PHASE5_FEATURE_
 
 ---
 
-## M2–M6
+## M2: Battery Health and Energy Insights
+
+The contract is in [PHASE5_API_CONTRACTS.md §3](PHASE5_API_CONTRACTS.md). The backend is implemented and tested, with no migration and no new dependency.
+
+### What already exists in the frontend
+
+- `evoraApi.createBatteryRecords` and `listBatteryRecords` exist.
+- The sync engine uploads readings through the `BATTERY_RECORDS_CREATE` outbox operation into `local_battery_records`.
+- There is no insights screen and no API method for `/battery-insights` yet.
+
+### What M2 needs from the frontend
+
+1. **API client.** Add `getBatteryInsights(vehicleId, from?, to?)` and `getBatteryInsightHistory(vehicleId, {from, to, bucket})` to `evoraApi.ts`, with zod schemas mirroring §3.3 and §3.4. Numbers may arrive with trailing decimals (for example `80.00`), so parse them as numbers, not strings.
+2. **Vehicle insights screen** (from the vehicle detail screen):
+   - Latest state of charge with its time and source badge.
+   - State of health card:
+     - show "Not reported yet" when `stateOfHealth` is `null`; **never compute or fill in SoH on the device**;
+     - otherwise show `sohPct` and the date of the reading.
+   - Efficiency card (Wh/km over the selected window):
+     - when `unavailableReason` is set, show an explanation instead of a number: "Not enough driving data" for `NO_ENERGY_AND_DISTANCE_READINGS`, and "Less than 1 km recorded" for `DISTANCE_BELOW_MINIMUM`.
+   - Catalogue comparison:
+     - `vsCataloguePct`, with `spec.catalogueEfficiencyWhPerKm` shown as "Catalogue figure", never as the vehicle's own figure.
+   - Reading mix: `readingsBySource`, so the user can see how much of the data is measured.
+3. **History chart.**
+   - Bucket picker DAY / WEEK / MONTH, with the window picker limited to 366 days.
+   - Plot `avgSocPct` (with a min–max band if you like) and `efficiency.whPerKm`. Missing buckets are gaps, not zeros. Label the x-axis in the profile time zone, which the response gives as `timezone`.
+4. **Provenance badges.** One component, used everywhere a figure is shown:
+
+   | `provenance` | Badge text (suggested) |
+   |---|---|
+   | `MEASURED` | Measured |
+   | `USER_ENTERED` | Entered by you |
+   | `ESTIMATED` | Estimate |
+   | `CATALOGUE` | Catalogue figure |
+
+5. **Offline.**
+   - Cache the last summary per vehicle and window (TanStack Query persistence or SQLite).
+   - Show it with "as of {to}" when offline.
+   - Invalidate it after the outbox finishes uploading `BATTERY_RECORDS_CREATE`, because readings still in the outbox are not counted by the server.
+
+### Error handling
+
+| Response | App behaviour |
+|---|---|
+| 404 | the vehicle was deleted or does not belong to this account: drop the cached insights and return to the vehicle list |
+| 400 with `errors[0].field` `from` or `to` | the window picker produced an invalid range: reset it to the default 30 days |
+| 401 | the standard token refresh and sign-in flow |
+
+### Acceptance checks for M2 (frontend side)
+
+1. With no readings: SoH "Not reported yet", efficiency unavailable, and the catalogue figure labelled as catalogue.
+2. After uploading telemetry readings with distance and energy: Wh/km matches the server, with a "Measured" badge.
+3. Adding one `ESTIMATED` reading switches the efficiency badge to "Estimate".
+4. Changing the profile time zone moves readings between day buckets as in §3.4.
+5. Offline: the cached insights are shown with "as of"; nothing crashes; insights refresh after reconnecting and syncing.
+6. Another user's vehicle id gives the 404 handling, not someone else's data.
+
+---
+
+## M3–M6
 
 Each module gets a section here when its contract is published (see the inventory in [PHASE5_API_CONTRACTS.md §2](PHASE5_API_CONTRACTS.md)).

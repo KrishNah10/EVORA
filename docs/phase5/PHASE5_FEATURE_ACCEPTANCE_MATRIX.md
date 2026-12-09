@@ -24,6 +24,23 @@ Evidence logs are in `C:\EVORA_EVIDENCE\phase5_20261209\`.
 
 **M1 overall: AWAITING REVIEW.** Backend accepted on evidence; frontend items 1, 2 and 4–6 and 8–10 are pending Krishna.
 
-## M2–M6
+## M2: Battery Health and Energy Insights
+
+| # | Criterion | Backend | Frontend / Android | Evidence |
+|---|---|---|---|---|
+| 1 | Summary: latest SoC, SoH, reading mix, SoC min/max/avg, efficiency | VERIFIED | PENDING (no insights screen yet) | `BatteryInsightApiIntegrationTest`: `telemetryOnlyEfficiency…`, `stateOfHealthComesFrom…` |
+| 2 | Every figure labelled MEASURED / USER_ENTERED / ESTIMATED / CATALOGUE; weakest contributor wins | VERIFIED | PENDING (badges) | `theWeakestContributorDecidesTheEfficiencyProvenance` |
+| 3 | SoH never estimated (null when not reported) | VERIFIED | PENDING | `withoutReadingsOnlyTheCatalogueSpecIsReported`, `stateOfHealthComesFrom…` |
+| 4 | Efficiency withheld when unsupported (no data, < 1 km) | VERIFIED | PENDING | `efficiencyIsWithheldBelowOneKilometre`, `withoutReadings…` |
+| 5 | History by DAY/WEEK/MONTH in the profile time zone | VERIFIED | PENDING (chart) | `historyBucketsFollowTheProfileTimeZone` (Asia/Kolkata and America/New_York) |
+| 6 | Window `[from, to)`, default 30 days, max 366 days | VERIFIED | PENDING | `theWindowIsHalfOpenAndDefaultsToThirtyDays`, `invalidQueriesAreRejected` |
+| 7 | Owner isolation (other user, unknown id, deleted vehicle → 404; no token → 401) | VERIFIED | PENDING | `insightsAreOwnerScoped`, `aDeletedVehicleHasNoInsights` |
+| 8 | No migration, no new dependency, no paid service | VERIFIED (read-only SQL on V5 table; `pom.xml` unchanged) | N/A | commit diff |
+| 9 | Backend tests pass; live stack | VERIFIED: `BatteryInsightApiIntegrationTest` 10/10; full regression 186/0/0/0; live E2E 89/89 (8 M2 checks, including cross-user and deleted vehicle → 404) | — | logs `30_`, `31_`, `32_` |
+| 10 | Offline: cached insights with "as of", refresh after outbox drains | N/A | PENDING | — |
+
+**M2 overall: AWAITING REVIEW.** Backend items are verified by tests; the frontend items are pending Krishna.
+
+## M3–M6
 
 Rows are added when each module's contract is published.
