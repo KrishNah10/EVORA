@@ -155,17 +155,26 @@ export class KeycloakOidcAdapter implements OidcProviderAdapter {
     return { dismissedOrReturned: true };
   }
 
+  /**
+   * RP-initiated logout (OpenID Connect RP-Initiated Logout 1.0). The ID token travels in a form-encoded
+   * POST body, never in the URL: on Android, React Native's cookie handling goes through the WebView
+   * CookieManager, which writes the full request URL to logcat when it rejects a cookie, and that leaked
+   * the ID token (Phase 4 finding, F5-02).
+   */
   async endSession(idToken: string | null): Promise<void> {
     if (!idToken) return;
     try {
       const discovery = await this.getDiscovery();
       if (!discovery.endSessionEndpoint) return;
-      const params = new URLSearchParams({
+      const body = new URLSearchParams({
         id_token_hint: idToken,
+        client_id: getKeycloakClientId(),
         post_logout_redirect_uri: getCanonicalRedirectUri(),
       });
-      await fetch(`${discovery.endSessionEndpoint}?${params.toString()}`, {
-        method: 'GET',
+      await fetch(discovery.endSessionEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
       });
     } catch {
       // Best-effort remote session end; local token/data wipe proceeds regardless
