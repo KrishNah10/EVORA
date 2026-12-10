@@ -3,6 +3,7 @@ package com.evora.backend.controller;
 import com.evora.backend.dto.vehicle.CreateVehicleRequest;
 import com.evora.backend.dto.vehicle.UpdateVehicleRequest;
 import com.evora.backend.dto.vehicle.VehicleResponse;
+import com.evora.backend.entity.enums.VehicleStatus;
 import com.evora.backend.security.AuthenticatedUser;
 import com.evora.backend.service.IdempotentResult;
 import com.evora.backend.service.VehicleService;
@@ -36,9 +37,14 @@ public class VehicleController {
         this.vehicles = vehicles;
     }
 
+    /**
+     * Lists the caller's live (not deleted) vehicles, oldest first. {@code status} narrows the list to
+     * {@code ACTIVE} or {@code ARCHIVED} vehicles; without it every live vehicle is returned.
+     */
     @GetMapping
-    public List<VehicleResponse> list(@AuthenticationPrincipal Jwt jwt) {
-        return vehicles.list(AuthenticatedUser.from(jwt));
+    public List<VehicleResponse> list(@AuthenticationPrincipal Jwt jwt,
+            @RequestParam(name = "status", required = false) VehicleStatus status) {
+        return vehicles.list(AuthenticatedUser.from(jwt), status);
     }
 
     @GetMapping("/{vehicleId}")

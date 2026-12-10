@@ -1,4 +1,4 @@
-# Phase 3 live end-to-end run: throwaway PostgreSQL 17 + Keycloak 26.8.2 (committed realm) + the built API jar.
+# Live end-to-end run (Phase 3 API + Phase 4 sync contract + Phase 5 checks): throwaway PostgreSQL 17 + Keycloak 26.8.2 (committed realm) + the built API jar.
 # Never touches evora-postgres-dev, backend/.env or any named volume. Passwords are random, in memory only.
 $ErrorActionPreference = 'Stop'
 # Usage (Windows PowerShell 5.1, Docker running, after `mvnw clean verify` built target\backend-0.0.1-SNAPSHOT.jar):
@@ -57,12 +57,12 @@ try {
         "INSERT INTO evora.charging_connectors (id, station_id, connector_code, connector_type, power_type, max_power_kw) VALUES ('$connectorId', '$stationId', '1', 'CCS2', 'DC', 60)") | Out-Null
     'SEEDED'
 
-    $py = & python -I "$here\phase3_e2e.py" $kcBase $apiBase $specId $stationId $connectorId
+    $py = & python -I -B "$here\phase3_e2e.py" $kcBase $apiBase $specId $stationId $connectorId
     $pyExit = $LASTEXITCODE
     $py | Where-Object { $_ -notmatch '^\{' }
     "E2E_CLIENT_EXIT=$pyExit"
     'ACCOUNT DELETION (D2):'
-    & cmd /c "python -I `"$here\account_deletion_e2e.py`" $kcBase $apiBase $specId $stationId $connectorId 2>&1"
+    & cmd /c "python -I -B `"$here\account_deletion_e2e.py`" $kcBase $apiBase $specId $stationId $connectorId 2>&1"
     "DELETION_CLIENT_EXIT=$LASTEXITCODE"
     'DB tombstones: ' + (Invoke-Sql "SELECT count(*) FROM evora.deleted_accounts")
     'DB catalogue rows (V7): ' + (Invoke-Sql "SELECT count(*) FROM evora.vehicle_battery_specs WHERE make IN ('Tata Motors','Mahindra') AND is_verified_catalog")
@@ -78,7 +78,8 @@ try {
         'DB soft-deleted vehicle kept as tombstone: ' + (Invoke-Sql "SELECT count(*) FROM evora.vehicles WHERE user_id = '$($ids.user)' AND deleted_at IS NOT NULL")
         'DB profile rows for the two users: ' + (Invoke-Sql "SELECT count(*) FROM evora.user_profiles")
     }
-    'DB password-like columns in evora schema: ' + (Invoke-Sql "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'evora' AND column_name ~* '(pass|hash|secret)'")
+    'DB password-like columns in evora schema (excluding the V8 create_payload_hash idempotency fingerprints): ' + (Invoke-Sql "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'evora' AND column_name ~* '(pass|hash|secret)' AND column_name <> 'create_payload_hash'")
+    'DB create_payload_hash idempotency fingerprint columns (V8, SHA-256 of request payloads): ' + (Invoke-Sql "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'evora' AND column_name = 'create_payload_hash'")
     'API log lines mentioning Bearer/password: ' + ((Select-String -Path $apiLog, "$apiLog.err" -Pattern 'Bearer ey|password=' -SimpleMatch:$false | Measure-Object).Count)
     'API log ERROR lines: ' + ((Select-String -Path $apiLog -Pattern ' ERROR ' -CaseSensitive | Measure-Object).Count)
 }

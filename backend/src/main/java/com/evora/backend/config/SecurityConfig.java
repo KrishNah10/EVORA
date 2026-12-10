@@ -25,7 +25,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 /**
  * Stateless bearer-token security for the EVORA API.
  * <ul>
- *   <li>Only the four public catalogue {@code GET} routes ignore {@code Authorization} headers entirely.</li>
+ *   <li>Only the public catalogue {@code GET} routes ({@link PublicCatalogRoutes}) ignore {@code Authorization} headers entirely.</li>
  *   <li>Every other endpoint runs through the resource-server filter chain: invalid or expired bearer tokens
  *       are rejected even on anonymous health probes, and deleted-account tokens are blocked by
  *       {@link com.evora.backend.security.DeletedAccountGuard}.</li>
@@ -38,7 +38,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     /**
-     * Exact four public catalogue GET routes do not configure {@code oauth2ResourceServer}, so an
+     * The public catalogue GET route patterns do not configure {@code oauth2ResourceServer}, so an
      * {@code Authorization} header (even malformed, expired, or belonging to a deleted account) is ignored.
      */
     @Bean

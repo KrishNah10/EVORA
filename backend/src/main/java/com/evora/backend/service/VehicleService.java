@@ -9,6 +9,7 @@ import com.evora.backend.dto.vehicle.UpdateVehicleRequest;
 import com.evora.backend.dto.vehicle.VehicleResponse;
 import com.evora.backend.entity.Vehicle;
 import com.evora.backend.entity.enums.TelemetryCapability;
+import com.evora.backend.entity.enums.VehicleStatus;
 import com.evora.backend.exception.InvalidRequestException;
 import com.evora.backend.exception.ResourceNotFoundException;
 import com.evora.backend.repository.UserSyncStateRepository;
@@ -55,10 +56,11 @@ public class VehicleService {
     }
 
     @Transactional(readOnly = true)
-    public List<VehicleResponse> list(AuthenticatedUser user) {
-        return vehicles.findAllByUserIdAndDeletedAtIsNullOrderByCreatedAtAsc(user.id()).stream()
-                .map(VehicleResponse::from)
-                .toList();
+    public List<VehicleResponse> list(AuthenticatedUser user, VehicleStatus status) {
+        List<Vehicle> found = status == null
+                ? vehicles.findAllByUserIdAndDeletedAtIsNullOrderByCreatedAtAsc(user.id())
+                : vehicles.findAllByUserIdAndVehicleStatusAndDeletedAtIsNullOrderByCreatedAtAsc(user.id(), status);
+        return found.stream().map(VehicleResponse::from).toList();
     }
 
     @Transactional(readOnly = true)
@@ -153,7 +155,15 @@ public class VehicleService {
         }
         checkTelemetry(vehicle);
 
-        if (Boolean.TRUE.equals(request.defaultVehicle()) && !vehicle.isDefaultVehicle()) {
+        // An archived vehicle is out of use, so it can never be the default: archiving clears the flag, and
+        // asking for an archived vehicle to become the default is rejected. No other vehicle is promoted.
+        boolean archived = vehicle.getVehicleStatus() == VehicleStatus.ARCHIVED;
+        if (archived && Boolean.TRUE.equals(request.defaultVehicle())) {
+            throw new InvalidRequestException("defaultVehicle", "an archived vehicle cannot be the default vehicle");
+        }
+        if (archived) {
+            vehicle.setDefaultVehicle(false);
+        } else if (Boolean.TRUE.equals(request.defaultVehicle()) && !vehicle.isDefaultVehicle()) {
             clearDefault(user.id());
             vehicle.setDefaultVehicle(true);
         } else if (Boolean.FALSE.equals(request.defaultVehicle())) {

@@ -1,6 +1,7 @@
 package com.evora.backend.repository;
 
 import com.evora.backend.entity.ChargingSession;
+import com.evora.backend.entity.enums.ChargingSessionStatus;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -13,6 +14,10 @@ import org.springframework.data.repository.Repository;
 public interface ChargingSessionRepository extends Repository<ChargingSession, UUID> {
 
     Optional<ChargingSession> findByIdAndUserIdAndDeletedAtIsNull(UUID id, UUID userId);
+
+    /** Live sessions of one vehicle in a given state; used to keep at most one session in progress per vehicle. */
+    List<ChargingSession> findAllByUserIdAndVehicleIdAndSessionStatusAndDeletedAtIsNull(
+            UUID userId, UUID vehicleId, ChargingSessionStatus sessionStatus);
 
     Optional<ChargingSession> findByIdAndUserId(UUID id, UUID userId);
 

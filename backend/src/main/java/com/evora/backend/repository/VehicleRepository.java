@@ -1,6 +1,7 @@
 package com.evora.backend.repository;
 
 import com.evora.backend.entity.Vehicle;
+import com.evora.backend.entity.enums.VehicleStatus;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -22,6 +23,9 @@ public interface VehicleRepository extends Repository<Vehicle, UUID> {
     List<Vehicle> findAllByUserIdAndIdIn(UUID userId, Collection<UUID> ids);
 
     List<Vehicle> findAllByUserIdAndDeletedAtIsNullOrderByCreatedAtAsc(UUID userId);
+
+    List<Vehicle> findAllByUserIdAndVehicleStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
+            UUID userId, VehicleStatus vehicleStatus);
 
     Optional<Vehicle> findByUserIdAndDefaultVehicleTrueAndDeletedAtIsNull(UUID userId);
 

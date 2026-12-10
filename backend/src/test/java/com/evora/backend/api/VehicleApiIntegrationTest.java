@@ -344,6 +344,79 @@ class VehicleApiIntegrationTest extends AbstractApiIntegrationTest {
                 "SELECT count(*) FROM evora.vehicles WHERE id = ?", Long.class, clientId)).isEqualTo(1L);
     }
 
+    @Test
+    void archivingClearsTheDefaultAndAnArchivedVehicleCannotBecomeTheDefault() throws Exception {
+        String first = idOf(createVehicle(ownerToken, minimal("First")));
+        String second = idOf(createVehicle(ownerToken, minimal("Second")));
+        assertDefaults(Map.of(first, true, second, false));
+
+        // Archiving the default clears its flag; no other vehicle is promoted automatically.
+        patchVehicle(first, "{\"expectedSyncVersion\": 1, \"vehicleStatus\": \"ARCHIVED\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vehicleStatus").value("ARCHIVED"))
+                .andExpect(jsonPath("$.defaultVehicle").value(false))
+                .andExpect(jsonPath("$.syncVersion").value(2));
+        assertDefaults(Map.of(first, false, second, false));
+
+        // An archived vehicle cannot be made the default...
+        patchVehicle(first, "{\"expectedSyncVersion\": 2, \"defaultVehicle\": true}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("defaultVehicle"));
+        // ...nor archived and made the default in one request; the rejected request changes nothing.
+        patchVehicle(second, "{\"expectedSyncVersion\": 1, \"vehicleStatus\": \"ARCHIVED\", \"defaultVehicle\": true}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("defaultVehicle"));
+        mvc.perform(get("/api/v1/vehicles/" + second).header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(jsonPath("$.vehicleStatus").value("ACTIVE"))
+                .andExpect(jsonPath("$.syncVersion").value(1));
+
+        // Restoring the vehicle does not make it the default; it can then be chosen explicitly.
+        patchVehicle(first, "{\"expectedSyncVersion\": 2, \"vehicleStatus\": \"ACTIVE\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vehicleStatus").value("ACTIVE"))
+                .andExpect(jsonPath("$.defaultVehicle").value(false));
+        patchVehicle(first, "{\"expectedSyncVersion\": 3, \"defaultVehicle\": true}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultVehicle").value(true));
+        assertDefaults(Map.of(first, true, second, false));
+    }
+
+    @Test
+    void listCanBeFilteredByStatusAndStaysScopedToTheOwner() throws Exception {
+        String active = idOf(createVehicle(ownerToken, minimal("Daily")));
+        String archived = idOf(createVehicle(ownerToken, minimal("Old")));
+        patchVehicle(archived, "{\"expectedSyncVersion\": 1, \"vehicleStatus\": \"ARCHIVED\"}")
+                .andExpect(status().isOk());
+        String deleted = idOf(createVehicle(ownerToken, minimal("Gone")));
+        mvc.perform(delete("/api/v1/vehicles/" + deleted).param("expectedSyncVersion", "1")
+                        .header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isNoContent());
+        // Another account's archived vehicle must never show up in the owner's lists.
+        String other = bearer(newUser());
+        String foreign = idOf(createVehicle(other, minimal("Foreign")));
+        mvc.perform(patch("/api/v1/vehicles/" + foreign).header(HttpHeaders.AUTHORIZATION, other)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedSyncVersion\": 1, \"vehicleStatus\": \"ARCHIVED\"}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/v1/vehicles").header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", containsInAnyOrder(active, archived)));
+        mvc.perform(get("/api/v1/vehicles").param("status", "ACTIVE").header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", containsInAnyOrder(active)));
+        mvc.perform(get("/api/v1/vehicles").param("status", "ARCHIVED").header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", containsInAnyOrder(archived)));
+        mvc.perform(get("/api/v1/vehicles").param("status", "SCRAPPED").header(HttpHeaders.AUTHORIZATION, ownerToken))
+                .andExpect(status().isBadRequest());
+    }
+
+    private ResultActions patchVehicle(String id, String body) throws Exception {
+        return mvc.perform(patch("/api/v1/vehicles/" + id).header(HttpHeaders.AUTHORIZATION, ownerToken)
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
     private String minimal(String nickname) {
         return "{\"batterySpecId\": \"%s\", \"nickname\": \"%s\"}".formatted(specId, nickname);
     }

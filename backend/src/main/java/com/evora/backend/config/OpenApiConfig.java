@@ -34,8 +34,9 @@ public class OpenApiConfig {
                         .title("EVORA API")
                         .version("v1")
                         .description("Battery-aware EV journey planner API. Authenticate with an access token "
-                                + "from the EVORA Keycloak realm for user-owned resources. The four public "
-                                + "catalogue GET endpoints are anonymous and ignore Authorization headers. Errors use "
+                                + "from the EVORA Keycloak realm for user-owned resources. The public catalogue "
+                                + "GET endpoints (battery specs, stations, nearby stations) are anonymous and ignore "
+                                + "Authorization headers. Errors use "
                                 + "RFC 9457 problem details."))
                 .components(new Components().addSecuritySchemes(BEARER_SCHEME, new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
